@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { assertSmtpReady, loadSmtpConfig, sendMail } from "@/lib/mail";
 import { buildQuotationEmail } from "@/lib/quotation-email";
+import { normalizeEmails } from "@/lib/quotation-cc";
 import { parseQuoteOptions, planKindFromLabel } from "@/lib/quotation-view";
 import type { QuotationItem } from "@/lib/types";
 
@@ -52,6 +53,7 @@ export async function sendQuotationMail(quotationId: string) {
     city: item.city ?? undefined,
     location: item.location ?? undefined,
     listingUrl: item.listingUrl ?? undefined,
+    state: item.state ?? undefined,
     kind: item.kind === "ca" ? "ca" : "space",
   }));
   const inferredPlan = items.find((item) => item.kind !== "ca")?.planName ?? "";
@@ -60,6 +62,9 @@ export async function sendQuotationMail(quotationId: string) {
     includeCa: items.some((item) => item.kind === "ca"),
     stateName: quote.lead.state,
   });
+
+  const cc = normalizeEmails(options.ccEmails).filter((email) => email !== to.toLowerCase());
+  const ccNote = cc.length ? ` (cc ${cc.join(", ")})` : "";
 
   const vars = {
     lead_name: quote.lead.name,
@@ -89,6 +94,7 @@ export async function sendQuotationMail(quotationId: string) {
   try {
     const info = await sendMail({
       to,
+      cc: cc.length ? cc : undefined,
       subject: email.subject,
       html: email.html,
       text: email.text,
@@ -108,7 +114,7 @@ export async function sendQuotationMail(quotationId: string) {
           userId: quote.createdById,
           type: "quotation_sent",
           leadId: quote.leadId,
-          message: `Quotation emailed to ${to}`,
+          message: `Quotation emailed to ${to}${ccNote}`,
         },
       }),
     ]);

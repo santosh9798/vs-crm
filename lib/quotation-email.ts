@@ -6,13 +6,13 @@ import { spacesFromItems, type QuoteOptions } from "@/lib/quotation-view";
 import type { QuotationItem } from "@/lib/types";
 
 const FONT = "Arial,Helvetica,sans-serif";
-const NAVY = "#14323f";
-const GREEN = "#1f7a5c";
-const INK = "#15231f";
-const MUTED = "#5c6b66";
-const LINE = "#e4ece8";
-const SOFT = "#f3f8f5";
-const PAGE = "#e8eeeb";
+const NAVY = "#102833";
+const GREEN = "#0f6e56";
+const INK = "#1c2421";
+const MUTED = "#5e6a66";
+const LINE = "#e6e8ec";
+const SOFT = "#f6f7f8";
+const PAGE = "#eef0f3";
 const LOGO = "https://vospaces.com/images/logo.png";
 
 function esc(value: string) {
@@ -28,15 +28,10 @@ function fill(template: string, vars: Record<string, string>) {
 }
 
 function introHtml(body: string) {
-  const inner = body
+  return body
     .split(/\n{2,}/)
-    .map((block) => `<p style="margin:0 0 8px;font-family:${FONT};font-size:14px;line-height:1.6;color:${INK}">${esc(block).replace(/\n/g, "<br/>")}</p>`)
+    .map((block) => `<p style="margin:0 0 12px;font-family:${FONT};font-size:14px;line-height:1.6;color:${INK}">${esc(block).replace(/\n/g, "<br>")}</p>`)
     .join("");
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px">
-    <tr>
-      <td style="background:${SOFT};border-left:4px solid ${GREEN};border-radius:10px;padding:16px 18px">${inner}</td>
-    </tr>
-  </table>`;
 }
 
 function heading(text: string) {
@@ -47,104 +42,76 @@ function para(text: string) {
   return `<p style="margin:0 0 14px;font-family:${FONT};font-size:15px;line-height:1.7;color:${INK}">${text}</p>`;
 }
 
-function button(href: string, label: string) {
-  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:10px 0 0">
+function payButton(href: string) {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" align="right">
     <tr>
-      <td style="background:${GREEN};border-radius:8px">
-        <a href="${esc(href)}" style="display:inline-block;padding:10px 16px;font-family:${FONT};font-size:13px;font-weight:700;color:#ffffff;text-decoration:none">${esc(label)}</a>
+      <td bgcolor="${GREEN}" style="border-radius:4px;background:${GREEN}">
+        <a href="${esc(href)}" style="display:inline-block;padding:8px 12px;font-family:${FONT};font-size:12px;font-weight:700;line-height:14px;color:#ffffff;text-decoration:none">Pay now</a>
       </td>
     </tr>
   </table>`;
 }
 
-function whyRow(item: string) {
-  const idx = item.indexOf(": ");
-  const title = idx === -1 ? item : item.slice(0, idx);
-  const body = idx === -1 ? "" : item.slice(idx + 2);
-  return `<tr>
-    <td valign="top" width="28" style="padding:0 0 14px">
-      <div style="width:22px;height:22px;border-radius:11px;background:${SOFT};color:${GREEN};font-family:${FONT};font-size:13px;font-weight:700;line-height:22px;text-align:center">✓</div>
-    </td>
-    <td valign="top" style="padding:0 0 14px 8px;font-family:${FONT};font-size:14px;line-height:1.55;color:${INK}">
-      <strong>${esc(title)}</strong>${body ? `<span style="color:${MUTED}"> — ${esc(body)}</span>` : ""}
-    </td>
-  </tr>`;
+type QuoteSpace = { location?: string; name: string; city?: string; state?: string; listingUrl?: string; plans: { price: number }[] };
+
+function headCell(label: string, align: "left" | "right" = "left", width?: string) {
+  return `<td bgcolor="${NAVY}" align="${align}"${width ? ` width="${width}"` : ""} style="padding:9px 10px;font-family:${FONT};font-size:11px;font-weight:700;letter-spacing:0.4px;text-transform:uppercase;color:#d7e3df;background:${NAVY}">${label}</td>`;
 }
 
-function promiseCell(title: string, body: string) {
-  return `<td valign="top" width="50%" style="padding:6px">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${SOFT};border-radius:12px">
-      <tr>
-        <td style="padding:16px 16px 18px">
-          <p style="margin:0 0 6px;font-family:${FONT};font-size:14px;font-weight:700;color:${NAVY}">${esc(title)}</p>
-          <p style="margin:0;font-family:${FONT};font-size:13px;line-height:1.55;color:${MUTED}">${esc(body)}</p>
-        </td>
-      </tr>
-    </table>
-  </td>`;
-}
-
-function spaceCard(space: { location?: string; name: string; city?: string; listingUrl?: string; plans: { price: number }[] }, index: number) {
-  const price = space.plans[0]?.price ?? 0;
-  const payable = withGst(price);
-  const link = space.listingUrl
-    ? button(space.listingUrl, "View listing →")
-    : "";
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 12px;border:1px solid ${LINE};border-radius:14px">
-    <tr>
-      <td style="padding:18px 18px 16px">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-          <tr>
-            <td valign="top">
-              <p style="margin:0 0 4px;font-family:${FONT};font-size:11px;letter-spacing:1px;text-transform:uppercase;color:${MUTED}">Option ${index + 1}</p>
-              <p style="margin:0;font-family:${FONT};font-size:16px;font-weight:700;color:${NAVY}">${esc(space.location || space.name)}</p>
-              <p style="margin:4px 0 0;font-family:${FONT};font-size:13px;color:${MUTED}">${esc(space.city || "—")}</p>
-            </td>
-            <td valign="top" align="right" style="white-space:nowrap;padding-left:12px">
-              <p style="margin:0;font-family:${FONT};font-size:11px;color:${MUTED}">Total payable</p>
-              <p style="margin:2px 0 0;font-family:${FONT};font-size:20px;font-weight:700;color:${GREEN}">₹${formatInrNumber(payable)}</p>
-              <p style="margin:2px 0 0;font-family:${FONT};font-size:12px;color:${MUTED}">₹${formatInrNumber(price)} + 18% GST</p>
-            </td>
-          </tr>
-        </table>
-        ${link}
+function pricingTable(spaces: QuoteSpace[]) {
+  const rows = spaces.map((space, index) => {
+    const price = space.plans[0]?.price ?? 0;
+    const payable = withGst(price);
+    const place = [space.city, space.state].filter(Boolean).join(", ") || "—";
+    const bg = index % 2 === 0 ? "#ffffff" : "#f7f8fa";
+    const listing = space.listingUrl
+      ? `<a href="${esc(space.listingUrl)}" style="font-family:${FONT};font-size:11px;color:${GREEN};text-decoration:none">View listing</a>`
+      : "";
+    return `<tr>
+      <td bgcolor="${bg}" valign="top" style="padding:11px 10px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:12px;color:${MUTED}">${index + 1}</td>
+      <td bgcolor="${bg}" valign="top" style="padding:11px 10px;border-bottom:1px solid ${LINE}">
+        <p style="margin:0;font-family:${FONT};font-size:13px;font-weight:700;line-height:1.35;color:${NAVY}">${esc(space.location || space.name)}</p>
+        <p style="margin:2px 0 0;font-family:${FONT};font-size:12px;line-height:1.35;color:${MUTED}">${esc(place)}</p>
+        ${listing}
       </td>
+      <td bgcolor="${bg}" valign="middle" align="right" style="padding:11px 10px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:13px;color:${INK};white-space:nowrap">₹${formatInrNumber(price)}</td>
+      <td bgcolor="${bg}" valign="middle" align="right" style="padding:11px 10px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:13px;font-weight:700;color:${NAVY};white-space:nowrap">₹${formatInrNumber(payable)}</td>
+      <td bgcolor="${bg}" valign="middle" align="right" style="padding:8px 10px;border-bottom:1px solid ${LINE};white-space:nowrap">${payButton(BANK.paymentLink)}</td>
+    </tr>`;
+  }).join("");
+
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid ${LINE};border-collapse:collapse">
+    <tr>
+      ${headCell("#", "left", "28")}
+      ${headCell("Location")}
+      ${headCell("11 months", "right", "88")}
+      ${headCell("Payable", "right", "96")}
+      ${headCell("Pay", "right", "96")}
     </tr>
+    ${rows}
   </table>`;
 }
 
-function caCard(name: string, description: string, price: number) {
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 12px;border:1px solid ${LINE};border-radius:14px">
-    <tr>
-      <td style="padding:18px">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-          <tr>
-            <td valign="top">
-              <p style="margin:0;font-family:${FONT};font-size:15px;font-weight:700;color:${NAVY}">${esc(name)}</p>
-              <p style="margin:8px 0 0;font-family:${FONT};font-size:13px;line-height:1.55;color:${MUTED}">Service Description: ${esc(description)}</p>
-            </td>
-            <td valign="top" align="right" style="white-space:nowrap;padding-left:16px">
-              <p style="margin:0;font-family:${FONT};font-size:11px;color:${MUTED}">One-time</p>
-              <p style="margin:2px 0 0;font-family:${FONT};font-size:18px;font-weight:700;color:${GREEN}">₹${formatInrNumber(withGst(price))}</p>
-              <p style="margin:2px 0 0;font-family:${FONT};font-size:12px;color:${MUTED}">₹${formatInrNumber(price)} + 18% GST</p>
-            </td>
-          </tr>
-        </table>
+function caTable(rows: { name: string; description: string; price: number }[]) {
+  const body = rows.map((service, index) => {
+    const bg = index % 2 === 0 ? "#ffffff" : "#f7f8fa";
+    return `<tr>
+      <td bgcolor="${bg}" valign="top" style="padding:10px;border-bottom:1px solid ${LINE}">
+        <p style="margin:0;font-family:${FONT};font-size:13px;font-weight:700;color:${NAVY}">${esc(service.name)}</p>
+        <p style="margin:3px 0 0;font-family:${FONT};font-size:12px;line-height:1.45;color:${MUTED}">${esc(service.description)}</p>
       </td>
+      <td bgcolor="${bg}" valign="middle" align="right" style="padding:10px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:13px;color:${INK};white-space:nowrap">₹${formatInrNumber(service.price)}</td>
+      <td bgcolor="${bg}" valign="middle" align="right" style="padding:10px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:13px;font-weight:700;color:${NAVY};white-space:nowrap">₹${formatInrNumber(withGst(service.price))}</td>
+    </tr>`;
+  }).join("");
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid ${LINE};border-collapse:collapse">
+    <tr>
+      ${headCell("Service")}
+      ${headCell("Fee", "right", "88")}
+      ${headCell("Payable", "right", "96")}
     </tr>
+    ${body}
   </table>`;
-}
-
-function modeRow(num: string, title: string, body: string) {
-  return `<tr>
-    <td valign="top" width="36" style="padding:0 0 16px">
-      <div style="width:28px;height:28px;border-radius:14px;background:${NAVY};color:#ffffff;font-family:${FONT};font-size:13px;font-weight:700;line-height:28px;text-align:center">${num}</div>
-    </td>
-    <td valign="top" style="padding:2px 0 16px 10px;font-family:${FONT};font-size:14px;line-height:1.6;color:${INK}">
-      <strong>${esc(title)}</strong>
-      <div style="margin-top:4px;color:${MUTED}">${body}</div>
-    </td>
-  </tr>`;
 }
 
 export function buildQuotationEmail({
@@ -167,32 +134,37 @@ export function buildQuotationEmail({
   const showCa = options.includeCa !== false;
   const cas = showCa ? CA_SERVICES.filter((s) => caIds.includes(s.id)) : [];
   const caRows = cas.length ? cas : showCa ? [...CA_SERVICES] : [];
-  const greeting = leadName ? `Dear ${leadName},` : "Dear Sir,";
-  const filledBody = fill(templateBody, vars);
-  const stateLabel = options.stateName ? ` (${options.stateName})` : "";
+  const greeting = leadName ? `Dear ${leadName},` : "Dear Sir or Madam,";
+  const filledBody = fill(templateBody, vars).trim();
+  const coverage = options.stateName ? esc(options.stateName) : "India";
+  const plan = esc(voPlanLabel(options.planKind));
+  const listings = spaces.length
+    ? pricingTable(spaces)
+    : para("Location options will appear here once they are added to this quotation.");
 
-  const why = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${WHY_CHOOSE_US.map(whyRow).join("")}</table>`;
-
-  const promises = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-    <tr>${promiseCell(BRAND_PROMISES[0].title, BRAND_PROMISES[0].body)}${promiseCell(BRAND_PROMISES[1].title, BRAND_PROMISES[1].body)}</tr>
-    <tr>${promiseCell(BRAND_PROMISES[2].title, BRAND_PROMISES[2].body)}${promiseCell(BRAND_PROMISES[3].title, BRAND_PROMISES[3].body)}</tr>
-  </table>`;
-
-  const spaceCards = spaces.map((space, i) => spaceCard(space, i)).join("");
   const caBlock = caRows.length
-    ? `${heading("Optional Service - CA (one-time cost)")}
-      ${para("We have our in-house specialized CA team to assist with your registration service.")}
-      ${caRows.map((s) => caCard(s.name, s.description, s.price)).join("")}`
+    ? `${heading("Optional CA services")}
+      ${para(`<span style="color:${MUTED};font-size:13px">One-time fees, separate from the virtual office. Payable amount includes 18% GST.</span>`)}
+      ${caTable(caRows.map((service) => ({ name: service.name, description: service.description, price: service.price })))}`
     : "";
 
-  const uses = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-    ${VO_USES.map(
-      (item) => `<tr>
-        <td valign="top" width="16" style="padding:0 0 8px;color:${GREEN};font-family:${FONT};font-size:14px">▸</td>
-        <td style="padding:0 0 8px;font-family:${FONT};font-size:14px;line-height:1.5;color:${INK}">${esc(item)}</td>
-      </tr>`,
-    ).join("")}
-  </table>`;
+  const useCells = VO_USES.map(
+    (item) => `<td width="50%" valign="top" style="padding:0 12px 8px 0;font-family:${FONT};font-size:12px;line-height:1.45;color:${INK}">${esc(item)}</td>`,
+  );
+  const useRows: string[] = [];
+  for (let i = 0; i < useCells.length; i += 2) {
+    useRows.push(`<tr>${useCells[i]}${useCells[i + 1] ?? "<td></td>"}</tr>`);
+  }
+
+  const assurances = WHY_CHOOSE_US.map((item) => {
+    const idx = item.indexOf(": ");
+    const title = idx === -1 ? item : item.slice(0, idx);
+    const body = idx === -1 ? "" : item.slice(idx + 2);
+    return `<tr>
+      <td valign="top" width="8" style="padding:0 0 8px;font-family:${FONT};font-size:12px;color:${GREEN}">•</td>
+      <td style="padding:0 0 8px 8px;font-family:${FONT};font-size:12px;line-height:1.45;color:${INK}"><strong>${esc(title)}</strong>${body ? ` <span style="color:${MUTED}">${esc(body)}</span>` : ""}</td>
+    </tr>`;
+  }).join("");
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -202,71 +174,79 @@ export function buildQuotationEmail({
   <title>${esc(fill(templateSubject, vars))}</title>
 </head>
 <body style="margin:0;padding:0;background:${PAGE}">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0">Your virtual office quotation from VOspaces — 11-month pricing including 18% GST.</div>
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0">Your VOspaces quotation is ready. Each location includes a Pay now button for Cashfree.</div>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${PAGE}">
     <tr>
-      <td align="center" style="padding:28px 12px">
-        <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="width:100%;max-width:640px;background:#ffffff;border-radius:18px;overflow:hidden">
+      <td align="center" style="padding:24px 12px">
+        <table role="presentation" width="680" cellpadding="0" cellspacing="0" style="width:100%;max-width:680px;background:#ffffff;border:1px solid ${LINE};border-radius:8px;overflow:hidden">
           <tr>
-            <td style="height:6px;background:${GREEN};font-size:0;line-height:6px">&nbsp;</td>
+            <td style="height:4px;background:${GREEN};font-size:0;line-height:4px">&nbsp;</td>
           </tr>
           <tr>
-            <td style="padding:28px 36px 8px">
+            <td style="padding:22px 28px 8px">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
                 <tr>
-                  <td><img src="${LOGO}" alt="VOspaces" width="148" style="display:block;border:0;height:auto"></td>
+                  <td valign="middle"><img src="${LOGO}" alt="VOspaces" width="140" style="display:block;border:0;height:auto"></td>
                   <td align="right" valign="middle">
-                    <span style="display:inline-block;padding:6px 10px;border-radius:999px;background:${SOFT};font-family:${FONT};font-size:11px;letter-spacing:0.6px;text-transform:uppercase;color:${GREEN};font-weight:700">Quotation</span>
+                    <p style="margin:0;font-family:${FONT};font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:${MUTED}">Quotation</p>
+                    <p style="margin:4px 0 0;font-family:${FONT};font-size:16px;font-weight:700;color:${NAVY}">Virtual office</p>
                   </td>
                 </tr>
               </table>
             </td>
           </tr>
           <tr>
-            <td style="padding:12px 36px 40px">
-              ${introHtml(filledBody)}
-              ${para(`<strong>${esc(greeting)}</strong>`)}
-              ${para("We are delighted to introduce <strong>VOspaces</strong>, your trusted partner for Virtual Office Solutions across India. We take pride in helping businesses establish a professional presence while optimizing costs.")}
-              ${heading("Why Choose Us?")}
-              ${why}
-              ${heading("Our Brand Promises")}
-              ${promises}
-              ${heading(`Options & Pricing for Virtual Office${stateLabel}`)}
-              ${para(`<span style="color:${MUTED};font-size:13px">${esc(voPlanLabel(options.planKind))} · 11-month pricing. Total payable includes 18% GST. Each row is an option — the client picks one location.</span>`)}
-              ${spaceCards || para("Select one or more locations to fill this table.")}
-              ${caBlock}
-              ${heading("Virtual Office Address can be used for the following purposes:")}
-              ${para("<strong>Business Registration Plan</strong>")}
-              ${uses}
-              ${heading("Booking Process")}
-              ${para("As a next step if you want to proceed with the booking, we would request you to process the payment to confirm virtual office booking. The payment can be made through the below given modes.")}
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px">
-                ${modeRow("1", "Mode 1", "Book from the website directly — Select the virtual office link from the above options based on your preferred location.")}
-                ${modeRow(
-                  "2",
-                  "Mode 2",
-                  `Payment Link for Virtual Office — <a href="${BANK.paymentLink}" style="color:${GREEN};font-weight:700;text-decoration:none">${BANK.paymentLink}</a> (Please enter the total payable amount and make the payment). The payable amount is mentioned above.${button(BANK.paymentLink, "Pay now")}`,
-                )}
-                ${modeRow(
-                  "3",
-                  "Mode 3: Bank Transfer",
-                  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px;background:${SOFT};border-radius:12px">
-                    <tr><td style="padding:14px 16px;font-family:${FONT};font-size:13px;line-height:1.7;color:${INK}">
-                      A/c Name: <strong>${BANK.name}</strong><br>
-                      A/c No: <strong>${BANK.account}</strong><br>
-                      A/c Type: ${BANK.type}<br>
-                      IFSC: <strong>${BANK.ifsc}</strong>
-                    </td></tr>
-                  </table>`,
-                )}
-                ${modeRow("4", "Mode 4", "Scan and Pay")}
+            <td style="padding:8px 28px 0;background:${SOFT}">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td width="34%" valign="top" style="padding:12px 8px 14px 0">
+                    <p style="margin:0;font-family:${FONT};font-size:10px;letter-spacing:0.6px;text-transform:uppercase;color:${MUTED}">Prepared for</p>
+                    <p style="margin:3px 0 0;font-family:${FONT};font-size:14px;font-weight:700;color:${NAVY}">${esc(leadName || "Client")}</p>
+                  </td>
+                  <td width="33%" valign="top" style="padding:12px 8px 14px">
+                    <p style="margin:0;font-family:${FONT};font-size:10px;letter-spacing:0.6px;text-transform:uppercase;color:${MUTED}">Plan</p>
+                    <p style="margin:3px 0 0;font-family:${FONT};font-size:14px;font-weight:700;color:${NAVY}">${plan}</p>
+                  </td>
+                  <td width="33%" valign="top" style="padding:12px 0 14px 8px">
+                    <p style="margin:0;font-family:${FONT};font-size:10px;letter-spacing:0.6px;text-transform:uppercase;color:${MUTED}">Coverage</p>
+                    <p style="margin:3px 0 0;font-family:${FONT};font-size:14px;font-weight:700;color:${NAVY}">${coverage}</p>
+                  </td>
+                </tr>
               </table>
             </td>
           </tr>
           <tr>
-            <td style="background:${NAVY};padding:22px 36px">
-              <p style="margin:0;font-family:${FONT};font-size:13px;color:#c5d4ce">VOspaces · Virtual Office Solutions across India</p>
-              <p style="margin:8px 0 0;font-family:${FONT};font-size:12px;color:#8aa39a">If you have questions, reply to this email and your salesperson will help.</p>
+            <td style="padding:24px 28px 32px">
+              ${filledBody ? introHtml(filledBody) : para(greeting)}
+              ${para(`Select <strong>Pay now</strong> on the location you want to book. On Cashfree, enter the payable amount shown in that row. Prices are for 11 months and include 18% GST.`)}
+              ${heading("Location options")}
+              ${listings}
+              <p style="margin:8px 0 0;font-family:${FONT};font-size:12px;line-height:1.5;color:${MUTED}">Each row is a separate option. Pay now opens the VOspaces Cashfree page for that location.</p>
+              ${caBlock}
+              ${heading("The address can be used for")}
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${useRows.join("")}</table>
+              ${heading("Other ways to pay")}
+              ${para(`Bank transfer is available if you prefer not to pay online. Please share the payment reference with your account manager.`)}
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid ${LINE}">
+                <tr>
+                  <td width="50%" style="padding:10px 12px;border-bottom:1px solid ${LINE};border-right:1px solid ${LINE};font-family:${FONT};font-size:12px;color:${MUTED}">Account name<br><strong style="color:${INK}">${esc(BANK.name)}</strong></td>
+                  <td width="50%" style="padding:10px 12px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:12px;color:${MUTED}">Account number<br><strong style="color:${INK}">${esc(BANK.account)}</strong></td>
+                </tr>
+                <tr>
+                  <td style="padding:10px 12px;border-right:1px solid ${LINE};font-family:${FONT};font-size:12px;color:${MUTED}">Account type<br><strong style="color:${INK}">${esc(BANK.type)}</strong></td>
+                  <td style="padding:10px 12px;font-family:${FONT};font-size:12px;color:${MUTED}">IFSC<br><strong style="color:${INK}">${esc(BANK.ifsc)}</strong></td>
+                </tr>
+              </table>
+              ${heading("Why companies choose VOspaces")}
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${assurances}</table>
+              <p style="margin:16px 0 0;font-family:${FONT};font-size:13px;line-height:1.6;color:${INK}">${BRAND_PROMISES.map((item) => `<strong>${esc(item.title)}.</strong> ${esc(item.body)}`).join(" ")}</p>
+              ${vars.salesperson_name && !filledBody.includes(vars.salesperson_name) ? `<p style="margin:18px 0 0;font-family:${FONT};font-size:13px;line-height:1.5;color:${NAVY}"><strong>${esc(vars.salesperson_name)}</strong>${vars.salesperson_phone ? `<br>${esc(vars.salesperson_phone)}` : ""}<br><span style="color:${MUTED}">${esc(vars.company_name || "VOspaces")}</span></p>` : ""}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:16px 28px;border-top:1px solid ${LINE};background:${SOFT}">
+              <p style="margin:0;font-family:${FONT};font-size:12px;color:${NAVY}">VOspaces · Virtual office addresses across India</p>
+              <p style="margin:4px 0 0;font-family:${FONT};font-size:12px;color:${MUTED}">Reply to this email if you would like a revised quotation.</p>
             </td>
           </tr>
         </table>
@@ -283,7 +263,7 @@ export function buildQuotationEmail({
     planKind: options.planKind,
     caIds,
     includeCa: options.includeCa,
-  })}`;
+  })}\n\nPay now on Cashfree for the location you choose. Enter the payable amount shown for that row:\n${BANK.paymentLink}`;
 
   return {
     subject: fill(templateSubject, vars),

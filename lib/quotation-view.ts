@@ -5,6 +5,7 @@ export type QuoteOptions = {
   stateName: string;
   planKind: VoPlanKind;
   includeCa: boolean;
+  ccEmails?: string[];
 };
 
 export function parseQuoteOptions(raw: string | null | undefined, fallback?: Partial<QuoteOptions>): QuoteOptions {
@@ -22,10 +23,14 @@ export function parseQuoteOptions(raw: string | null | undefined, fallback?: Par
       : fallback?.planKind === "br" || fallback?.planKind === "ma" || fallback?.planKind === "gst"
         ? fallback.planKind
         : "gst";
+  const ccEmails = Array.isArray(parsed.ccEmails)
+    ? parsed.ccEmails.filter((email): email is string => typeof email === "string" && email.includes("@"))
+    : fallback?.ccEmails ?? [];
   return {
     stateName: parsed.stateName || fallback?.stateName || "",
     planKind,
     includeCa: parsed.includeCa ?? fallback?.includeCa ?? true,
+    ccEmails,
   };
 }
 
@@ -52,6 +57,7 @@ export function spacesFromItems(items: QuotationItem[]): CatalogSpace[] {
       description: item.details,
       location: item.location || item.name,
       city: item.city,
+      state: item.state,
       listingUrl: item.listingUrl,
       plans: [
         {

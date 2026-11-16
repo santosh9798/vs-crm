@@ -9,7 +9,8 @@ import { createManualLead, processWebsiteEvent, saveCustomValues } from "@/lib/i
 import { inspectStoredPageToken, processMetaEvent } from "@/lib/meta";
 import { sendMail } from "@/lib/mail";
 import { sendQuotationMail } from "@/lib/quotation-send";
-import { encodeQuoteOptions, type QuoteOptions } from "@/lib/quotation-view";
+import { normalizeEmails } from "@/lib/quotation-cc";
+import { encodeQuoteOptions, parseQuoteOptions, type QuoteOptions } from "@/lib/quotation-view";
 import type {
   ActivityStatus,
   ActivityType,
@@ -159,7 +160,10 @@ export async function runAction(user: User, type: string, payload: Record<string
       await assertLead(user, leadId);
       const items = (payload.items as QuotationItem[]) ?? [];
       const wantSend = (payload.status as QuotationStatus) === "sent";
-      const options = payload.options as QuoteOptions | undefined;
+      const rawOptions = payload.options as QuoteOptions | undefined;
+      const options = rawOptions
+        ? { ...rawOptions, ccEmails: normalizeEmails(rawOptions.ccEmails) }
+        : undefined;
       const quote = await prisma.quotation.create({
         data: {
           leadId,
@@ -181,6 +185,7 @@ export async function runAction(user: User, type: string, payload: Record<string
               city: item.city,
               location: item.location,
               listingUrl: item.listingUrl,
+              state: item.state,
               kind: item.kind,
             })),
           },
@@ -213,6 +218,18 @@ export async function runAction(user: User, type: string, payload: Record<string
       const quote = await prisma.quotation.findUnique({ where: { id: String(payload.id) } });
       if (!quote) throw new Error("Quotation not found");
       await assertLead(user, quote.leadId);
+      if (Array.isArray(payload.ccEmails)) {
+        const options = parseQuoteOptions(quote.pdfPath);
+        await prisma.quotation.update({
+          where: { id: quote.id },
+          data: {
+            pdfPath: encodeQuoteOptions({
+              ...options,
+              ccEmails: normalizeEmails(payload.ccEmails.map((value) => String(value))),
+            }),
+          },
+        });
+      }
       try {
         await sendQuotationMail(quote.id);
         return { quotationId: quote.id, sent: true };

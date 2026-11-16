@@ -195,6 +195,7 @@ export async function loadAppState(user: User): Promise<AppState> {
       city: i.city ?? undefined,
       location: i.location ?? undefined,
       listingUrl: i.listingUrl ?? undefined,
+      state: i.state ?? undefined,
       kind: i.kind === "ca" ? "ca" : "space",
     })),
   }));

@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { loadCatalog, MOCK_CATALOG, voPlanLabel, voPrice, type ResolvedCatalog, type VoPlanKind } from "@/lib/catalog";
+import { QuotationCcField } from "@/components/quotation-cc";
 import { quotationPlainText, QuotationDocument } from "@/components/quotation-document";
 import { CA_SERVICES } from "@/lib/quotation-copy";
 import { useDemo } from "@/lib/demo-store";
@@ -29,8 +30,10 @@ function Wizard() {
   const router = useRouter();
   const { visibleLeads, currentUser, addQuotation, toast, state } = useDemo();
   const [leadId, setLeadId] = useState(params.get("leadId") ?? visibleLeads[0]?.id ?? "");
-  const [stateId, setStateId] = useState("");
+  const [stateIds, setStateIds] = useState<string[]>([]);
+  const [stateQuery, setStateQuery] = useState("");
   const [cityIds, setCityIds] = useState<string[]>([]);
+  const [ccEmails, setCcEmails] = useState<string[]>([]);
   const [spaceIds, setSpaceIds] = useState<string[]>([]);
   const [planKind, setPlanKind] = useState<VoPlanKind>("gst");
   const [includeCa, setIncludeCa] = useState(true);
@@ -58,7 +61,7 @@ function Wizard() {
         setCatalog(c);
         setCatalogStatus("live");
         setCatalogError("");
-        setStateId((current) => (c.states.some((s) => s.id === current) ? current : ""));
+        setStateIds((current) => current.filter((id) => c.states.some((s) => s.id === id)));
         setCityIds([]);
         setSpaceIds([]);
       })
@@ -77,17 +80,31 @@ function Wizard() {
 
   useEffect(() => {
     if (catalogStatus === "loading" || catalog.states.length === 0) return;
-    const valid = stateId && catalog.states.some((s) => s.id === stateId);
-    if (valid) return;
-    const match = catalog.states.find((s) => s.name.toLowerCase() === lead?.state.toLowerCase());
-    setStateId(match?.id ?? "");
-  }, [catalog.states, catalogStatus, lead, stateId]);
+    setStateIds((ids) => {
+      const kept = ids.filter((id) => catalog.states.some((s) => s.id === id));
+      const match = catalog.states.find((s) => s.name.toLowerCase() === (lead?.state ?? "").toLowerCase());
+      if (kept.length === ids.length && (kept.length > 0 || !match)) return ids;
+      if (kept.length > 0) return kept;
+      return match ? [match.id] : ids;
+    });
+  }, [catalog.states, catalogStatus, lead]);
 
-  const cities = catalog.cities.filter((c) => c.stateId === stateId);
-  const inState = catalog.spaces.filter((s) => (s.state || s.cityId.split("|")[0]) === stateId);
-  const cityFiltered = cityIds.length
-    ? inState.filter((s) => cityIds.includes(s.cityId))
-    : inState;
+  const stateSet = new Set(stateIds);
+  const cities = catalog.cities.filter((c) => stateSet.has(c.stateId));
+  const inState = catalog.spaces.filter((s) => stateSet.has(s.state || s.cityId.split("|")[0]));
+  const pickedCitiesByState = new Map<string, Set<string>>();
+  for (const city of cities) {
+    if (!cityIds.includes(city.id)) continue;
+    const picked = pickedCitiesByState.get(city.stateId) ?? new Set<string>();
+    picked.add(city.id);
+    pickedCitiesByState.set(city.stateId, picked);
+  }
+  const cityFiltered = inState.filter((s) => {
+    const key = s.state || s.cityId.split("|")[0];
+    const picked = pickedCitiesByState.get(key);
+    if (!picked || picked.size === 0) return true;
+    return picked.has(s.cityId);
+  });
   const query = q.trim().toLowerCase();
   const visibleSpaces = cityFiltered
     .map((s) => pricedSpace(s, planKind))
@@ -95,7 +112,8 @@ function Wizard() {
     .filter((s) =>
       !query ||
       (s.location || s.name).toLowerCase().includes(query) ||
-      (s.city || "").toLowerCase().includes(query),
+      (s.city || "").toLowerCase().includes(query) ||
+      (s.state || "").toLowerCase().includes(query),
     )
     .sort((a, b) => a.plans[0].price - b.plans[0].price);
 
@@ -103,7 +121,24 @@ function Wizard() {
     .filter((s) => spaceIds.includes(s.id))
     .map((s) => pricedSpace(s, planKind))
     .filter((s) => s.plans[0].price > 0)
-    .sort((a, b) => a.plans[0].price - b.plans[0].price);
+    .sort(
+      (a, b) =>
+        (a.state || "").localeCompare(b.state || "") ||
+        (a.city || "").localeCompare(b.city || "") ||
+        a.plans[0].price - b.plans[0].price,
+    );
+
+  const toggleState = (id: string) => {
+    const removing = stateIds.includes(id);
+    setStateIds((ids) => (removing ? ids.filter((x) => x !== id) : [...ids, id]));
+    if (!removing) return;
+    const cityDrop = new Set(catalog.cities.filter((c) => c.stateId === id).map((c) => c.id));
+    const spaceDrop = new Set(
+      catalog.spaces.filter((s) => (s.state || s.cityId.split("|")[0]) === id).map((s) => s.id),
+    );
+    setCityIds((ids) => ids.filter((cityId) => !cityDrop.has(cityId)));
+    setSpaceIds((ids) => ids.filter((spaceId) => !spaceDrop.has(spaceId)));
+  };
 
   const toggleCity = (id: string) => {
     setCityIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
@@ -128,6 +163,7 @@ function Wizard() {
       unitPrice: s.plans[0].price,
       lineTotal: withGst(s.plans[0].price),
       city: s.city,
+      state: s.state,
       location: s.location || s.name,
       listingUrl: s.listingUrl,
       kind: "space",
@@ -149,8 +185,14 @@ function Wizard() {
     return [...spaces, ...cas];
   }, [selectedSpaces, planKind, caIds, includeCa]);
 
-  const stateName = catalog.states.find((s) => s.id === stateId)?.name ?? stateId;
-  const lowest = selectedSpaces[0]?.plans[0].price ?? 0;
+  const stateName =
+    [...new Set(selectedSpaces.map((s) => s.state).filter((name): name is string => Boolean(name)))].join(", ") ||
+    stateIds.map((id) => catalog.states.find((s) => s.id === id)?.name ?? id).join(", ");
+  const lowest = selectedSpaces.reduce((min, space) => Math.min(min, space.plans[0].price), Number.POSITIVE_INFINITY);
+  const quoteTotal = selectedSpaces.length && Number.isFinite(lowest) ? withGst(lowest) : 0;
+  const visibleStates = catalog.states.filter(
+    (s) => !stateQuery.trim() || s.name.toLowerCase().includes(stateQuery.trim().toLowerCase()),
+  );
 
   const send = async (as: "draft" | "sent") => {
     if (!lead || !currentUser || selectedSpaces.length === 0 || saving) return;
@@ -164,16 +206,20 @@ function Wizard() {
         leadId: lead.id,
         createdBy: currentUser.id,
         recipient: lead.email,
-        totalAmount: withGst(lowest),
+        totalAmount: quoteTotal,
         status: as,
         sentAt: as === "sent" ? new Date().toISOString() : null,
         items: quoteItems,
-        options: { stateName, planKind, includeCa },
+        options: { stateName, planKind, includeCa, ccEmails },
       });
       if (created.mailError) {
         toast(`Quotation saved, but email failed: ${created.mailError}`, "err");
       } else {
-        toast(as === "sent" ? `Quotation emailed to ${lead.email}` : "Draft saved");
+        toast(
+          as === "sent"
+            ? `Quotation emailed to ${lead.email}${ccEmails.length ? ` (cc ${ccEmails.join(", ")})` : ""}`
+            : "Draft saved",
+        );
       }
       router.push(`/quotations/${created.id}`);
     } catch (err) {
@@ -198,7 +244,7 @@ function Wizard() {
 
   const subtitle =
     catalogStatus === "live"
-      ? "Live VOspaces listings. Pick a state and multiple locations — no quantity."
+      ? "Live VOspaces listings. Pick states, cities, and locations — no quantity."
       : catalogStatus === "loading"
         ? "Loading listing prices…"
         : catalogStatus === "error"
@@ -234,20 +280,36 @@ function Wizard() {
             </Select>
           </Field>
           <div className="mt-3">
-            <Field label="State">
-              <Select
-                value={stateId}
-                disabled={catalogStatus === "loading"}
-                onChange={(e) => {
-                  setStateId(e.target.value);
-                  setCityIds([]);
-                  setSpaceIds([]);
-                }}
-              >
-                <option value="">Select</option>
-                {catalog.states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </Select>
-            </Field>
+            <p className="mb-1.5 text-xs font-medium text-[var(--muted)]">
+              States · {stateIds.length} selected
+            </p>
+            <Input
+              value={stateQuery}
+              onChange={(e) => setStateQuery(e.target.value)}
+              placeholder="Search states"
+              disabled={catalogStatus === "loading"}
+              className="mb-2 h-8"
+            />
+            <div className="flex max-h-28 flex-wrap gap-1.5 overflow-auto">
+              {visibleStates.map((s) => {
+                const on = stateIds.includes(s.id);
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    disabled={catalogStatus === "loading"}
+                    onClick={() => toggleState(s.id)}
+                    className={cn(
+                      "rounded-full px-2.5 py-1 text-xs",
+                      on ? "bg-[var(--accent)] text-white" : "bg-[var(--canvas)] text-[var(--ink)]",
+                    )}
+                  >
+                    {s.name}
+                  </button>
+                );
+              })}
+              {visibleStates.length === 0 ? <p className="text-xs text-[var(--muted)]">No matching states.</p> : null}
+            </div>
           </div>
           <div className="mt-3">
             <Field label="Plan">
@@ -257,31 +319,43 @@ function Wizard() {
             </Field>
           </div>
 
-          {stateId ? (
-            <div className="mt-4">
-              <p className="mb-1.5 text-xs font-medium text-[var(--muted)]">Cities (optional filter)</p>
-              <div className="flex flex-wrap gap-1.5">
-                {cities.map((c) => {
-                  const on = cityIds.includes(c.id);
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => toggleCity(c.id)}
-                      className={cn(
-                        "rounded-full px-2.5 py-1 text-xs",
-                        on ? "bg-[var(--accent)] text-white" : "bg-[var(--canvas)] text-[var(--ink)]",
-                      )}
-                    >
-                      {c.name}
-                    </button>
-                  );
-                })}
-              </div>
+          {stateIds.length > 0 ? (
+            <div className="mt-4 space-y-3">
+              <p className="text-xs font-medium text-[var(--muted)]">Cities (optional filter)</p>
+              {stateIds.map((id) => {
+                const stateCities = cities.filter((c) => c.stateId === id);
+                if (stateCities.length === 0) return null;
+                const stateLabel = catalog.states.find((s) => s.id === id)?.name ?? id;
+                return (
+                  <div key={id}>
+                    {stateIds.length > 1 ? (
+                      <p className="mb-1 text-[11px] font-medium text-[var(--muted)]">{stateLabel}</p>
+                    ) : null}
+                    <div className="flex flex-wrap gap-1.5">
+                      {stateCities.map((c) => {
+                        const on = cityIds.includes(c.id);
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => toggleCity(c.id)}
+                            className={cn(
+                              "rounded-full px-2.5 py-1 text-xs",
+                              on ? "bg-[var(--accent)] text-white" : "bg-[var(--canvas)] text-[var(--ink)]",
+                            )}
+                          >
+                            {c.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           ) : null}
 
-          {stateId ? (
+          {stateIds.length > 0 ? (
             <div className="mt-4">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <p className="text-xs font-medium text-[var(--muted)]">
@@ -301,7 +375,9 @@ function Wizard() {
                       <input type="checkbox" className="mt-1" checked={on} onChange={() => toggleSpace(s.id)} />
                       <span className="flex-1">
                         <span className="block font-medium">{s.location || s.name}</span>
-                        <span className="text-xs text-[var(--muted)]">{s.city}</span>
+                        <span className="text-xs text-[var(--muted)]">
+                          {[s.city, stateIds.length > 1 ? s.state : ""].filter(Boolean).join(" · ")}
+                        </span>
                       </span>
                       <span className="text-right text-xs">
                         <span className="block">{formatInrNumber(s.plans[0].price)}</span>
@@ -314,6 +390,15 @@ function Wizard() {
               </div>
             </div>
           ) : null}
+
+          <div className="mt-4">
+            <QuotationCcField
+              users={state.users}
+              emails={ccEmails}
+              onChange={setCcEmails}
+              exclude={[lead?.email ?? ""]}
+            />
+          </div>
 
           <div className="mt-4">
             <label className="flex cursor-pointer items-start gap-2 text-sm">

@@ -112,6 +112,7 @@ export type QuotationItem = {
   city?: string;
   location?: string;
   listingUrl?: string;
+  state?: string;
   kind?: "space" | "ca";
 };
 
@@ -119,6 +120,7 @@ export type QuoteOptions = {
   stateName: string;
   planKind: "gst" | "br" | "ma";
   includeCa: boolean;
+  ccEmails?: string[];
 };
 
 export type Quotation = {

@@ -69,6 +69,7 @@ export function QuotationDocument({
                 <th className="px-2 py-2 font-medium">Option</th>
                 <th className="px-2 py-2 font-medium">Location</th>
                 <th className="px-2 py-2 font-medium">City</th>
+                <th className="px-2 py-2 font-medium">State</th>
                 <th className="px-2 py-2 font-medium">11-month Pricing (INR)</th>
                 <th className="px-2 py-2 font-medium">Total Payable (with 18% GST)</th>
                 <th className="px-2 py-2 font-medium">Virtual Office Link</th>
@@ -82,6 +83,7 @@ export function QuotationDocument({
                     <td className="px-2 py-2">{i + 1}</td>
                     <td className="px-2 py-2">{space.location || space.name}</td>
                     <td className="px-2 py-2">{space.city || "—"}</td>
+                    <td className="px-2 py-2">{space.state || "—"}</td>
                     <td className="px-2 py-2">{formatInrNumber(price)}</td>
                     <td className="px-2 py-2 font-medium">{formatInrNumber(withGst(price))}</td>
                     <td className="px-2 py-2">

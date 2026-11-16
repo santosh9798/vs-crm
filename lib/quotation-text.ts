@@ -26,7 +26,7 @@ export function quotationPlainText({
   );
   const options = spaces.map((space, i) => {
     const price = space.plans[0]?.price ?? 0;
-    return `${i + 1}\t${space.location || space.name}\t${space.city || ""}\t${formatInrNumber(price)}\t${formatInrNumber(withGst(price))}\t${space.listingUrl || ""}`;
+    return `${i + 1}\t${space.location || space.name}\t${space.city || ""}\t${space.state || ""}\t${formatInrNumber(price)}\t${formatInrNumber(withGst(price))}\t${space.listingUrl || ""}`;
   });
 
   return [
@@ -42,7 +42,7 @@ export function quotationPlainText({
     "",
     `Options & Pricing for Virtual Office${stateName ? ` (${stateName})` : ""}`,
     `${voPlanLabel(planKind)} · 11-month pricing. Total payable includes 18% GST.`,
-    "Option\tLocation\tCity\t11-month Pricing (INR)\tTotal Payable (with 18% GST)\tVirtual Office Link",
+    "Option\tLocation\tCity\tState\t11-month Pricing (INR)\tTotal Payable (with 18% GST)\tVirtual Office Link",
     ...options,
     ...(caRows.length
       ? [

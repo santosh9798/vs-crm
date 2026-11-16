@@ -367,6 +367,7 @@ model QuotationItem {
   city        String?
   location    String?
   listingUrl  String?
+  state       String?
   kind        String?
 }
 

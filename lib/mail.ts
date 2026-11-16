@@ -45,6 +45,7 @@ export function assertSmtpReady(smtp: SmtpConfig) {
 
 export async function sendMail(input: {
   to: string;
+  cc?: string | string[];
   subject: string;
   text: string;
   html: string;
@@ -64,6 +65,7 @@ export async function sendMail(input: {
   const info = await transporter.sendMail({
     from: `${smtp.fromName} <${smtp.fromEmail}>`,
     to: input.to,
+    cc: input.cc,
     replyTo: input.replyTo,
     subject: input.subject,
     text: input.text,

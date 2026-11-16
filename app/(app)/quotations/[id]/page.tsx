@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { QuotationCcField } from "@/components/quotation-cc";
 import { quotationPlainText, QuotationDocument } from "@/components/quotation-document";
 import { Badge, Button, Card, PageHeader } from "@/components/ui";
 import { useDemo, useUserMap } from "@/lib/demo-store";
 import { formatDateTime, formatInr } from "@/lib/format";
-import { documentPropsFromQuotation } from "@/lib/quotation-view";
+import { documentPropsFromQuotation, parseQuoteOptions } from "@/lib/quotation-view";
 
 export default function QuotationDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -19,10 +20,16 @@ export default function QuotationDetailPage() {
     ? visibleLeads.find((l) => l.id === quote.leadId) ?? state.leads.find((l) => l.id === quote.leadId)
     : undefined;
   const [sending, setSending] = useState(false);
+  const [ccEmails, setCcEmails] = useState<string[]>([]);
   const canSend = isAdmin || can("send_quotations");
   const jobs = quote
     ? state.emailJobs.filter((e) => e.leadId === quote.leadId && e.templateId === "et_quote")
     : [];
+  const storedCcKey = (quote ? parseQuoteOptions(quote.optionsJson).ccEmails ?? [] : []).join(",");
+
+  useEffect(() => {
+    setCcEmails(storedCcKey ? storedCcKey.split(",") : []);
+  }, [quote?.id, storedCcKey]);
 
   if (!quote) {
     return (
@@ -49,9 +56,9 @@ export default function QuotationDetailPage() {
     }
     setSending(true);
     try {
-      const result = await sendQuotation(quote.id);
+      const result = await sendQuotation(quote.id, ccEmails);
       if (result.mailError) toast(result.mailError, "err");
-      else toast(`Quotation emailed to ${quote.recipient}`);
+      else toast(`Quotation emailed to ${quote.recipient}${ccEmails.length ? ` (cc ${ccEmails.join(", ")})` : ""}`);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Could not send quotation", "err");
     } finally {
@@ -91,6 +98,19 @@ export default function QuotationDetailPage() {
           <Link className="text-[var(--accent)]" href={`/leads/${lead.id}`}>Open lead</Link>
         ) : null}
       </div>
+
+      {canSend ? (
+        <Card className="mb-4 print:hidden">
+          <QuotationCcField
+            users={state.users}
+            emails={ccEmails}
+            onChange={setCcEmails}
+            exclude={[quote.recipient, lead?.email ?? ""]}
+          />
+        </Card>
+      ) : ccEmails.length > 0 ? (
+        <p className="mb-4 text-sm text-[var(--muted)]">CC: {ccEmails.join(", ")}</p>
+      ) : null}
 
       {jobs.length > 0 ? (
         <Card className="mb-4 print:hidden">

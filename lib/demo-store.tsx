@@ -56,7 +56,7 @@ type DemoContextValue = {
   }) => Promise<void>;
   completeActivity: (id: string) => Promise<void>;
   addQuotation: (q: Omit<Quotation, "id" | "createdAt">) => Promise<Quotation & { mailError?: string }>;
-  sendQuotation: (id: string) => Promise<{ mailError?: string }>;
+  sendQuotation: (id: string, ccEmails?: string[]) => Promise<{ mailError?: string }>;
   testSmtp: () => Promise<{ to: string }>;
   checkMetaToken: () => Promise<{ id: string; name: string; expiresAt: string | null; neverExpires: boolean }>;
   markNotificationsRead: (ids?: string[]) => Promise<void>;
@@ -276,8 +276,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   );
 
   const sendQuotation: DemoContextValue["sendQuotation"] = useCallback(
-    async (id) => {
-      const data = await act("quotation.send", { id });
+    async (id, ccEmails) => {
+      const data = await act("quotation.send", { id, ccEmails });
       return { mailError: data.mailError };
     },
     [act],
