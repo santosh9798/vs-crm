@@ -44,7 +44,7 @@ export default function QuotationDetailPage() {
   const sendLabel = quote.status === "sent" ? "Resend email" : "Send to lead";
 
   const copyQuote = async () => {
-    await navigator.clipboard.writeText(quotationPlainText(doc));
+    await navigator.clipboard.writeText(quotationPlainText({ ...doc, copy: state.quotationCopy }));
     toast("Quotation copied — paste into email or WhatsApp");
   };
 
@@ -130,7 +130,7 @@ export default function QuotationDetailPage() {
       ) : null}
 
       <Card className="overflow-auto p-0 print:border-0 print:shadow-none">
-        <QuotationDocument {...doc} />
+        <QuotationDocument {...doc} copy={state.quotationCopy} />
       </Card>
     </div>
   );

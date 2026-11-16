@@ -10,6 +10,7 @@ import { inspectStoredPageToken, processMetaEvent } from "@/lib/meta";
 import { sendMail } from "@/lib/mail";
 import { sendQuotationMail } from "@/lib/quotation-send";
 import { normalizeEmails } from "@/lib/quotation-cc";
+import { normalizeQuotationCopy } from "@/lib/quotation-copy";
 import { encodeQuoteOptions, parseQuoteOptions, type QuoteOptions } from "@/lib/quotation-view";
 import type {
   ActivityStatus,
@@ -437,6 +438,16 @@ export async function runAction(user: User, type: string, payload: Record<string
           delayDays: t.delayDays,
           isActive: t.isActive,
         },
+      });
+      return { ok: true };
+    }
+    case "quotationCopy.update": {
+      if (!isAdmin(user)) throw new Error("Admin only");
+      const copy = normalizeQuotationCopy(payload);
+      await prisma.setting.upsert({
+        where: { key: "quotation" },
+        update: { value: copy },
+        create: { key: "quotation", value: copy },
       });
       return { ok: true };
     }

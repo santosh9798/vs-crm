@@ -5,7 +5,6 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { loadCatalog, MOCK_CATALOG, voPlanLabel, voPrice, type ResolvedCatalog, type VoPlanKind } from "@/lib/catalog";
 import { QuotationCcField } from "@/components/quotation-cc";
 import { quotationPlainText, QuotationDocument } from "@/components/quotation-document";
-import { CA_SERVICES } from "@/lib/quotation-copy";
 import { useDemo } from "@/lib/demo-store";
 import { formatInrNumber, withGst } from "@/lib/format";
 import { Button, Card, Field, Input, PageHeader, Select, cn } from "@/components/ui";
@@ -169,7 +168,7 @@ function Wizard() {
       kind: "space",
     }));
     const cas: QuotationItem[] = includeCa
-      ? (caIds.length ? CA_SERVICES.filter((c) => caIds.includes(c.id)) : [...CA_SERVICES]).map((c) => ({
+      ? (caIds.length ? state.quotationCopy.caServices.filter((c) => caIds.includes(c.id)) : [...state.quotationCopy.caServices]).map((c) => ({
           id: c.id,
           spaceId: c.id,
           name: c.name,
@@ -183,7 +182,7 @@ function Wizard() {
         }))
       : [];
     return [...spaces, ...cas];
-  }, [selectedSpaces, planKind, caIds, includeCa]);
+  }, [selectedSpaces, planKind, caIds, includeCa, state.quotationCopy.caServices]);
 
   const stateName =
     [...new Set(selectedSpaces.map((s) => s.state).filter((name): name is string => Boolean(name)))].join(", ") ||
@@ -237,6 +236,7 @@ function Wizard() {
       planKind,
       caIds,
       includeCa,
+      copy: state.quotationCopy,
     });
     await navigator.clipboard.writeText(text);
     toast("Quotation copied — paste into email or WhatsApp");
@@ -415,7 +415,7 @@ function Wizard() {
             </label>
             {includeCa ? (
               <div className="mt-2 ml-6">
-                {CA_SERVICES.map((s) => (
+                {state.quotationCopy.caServices.map((s) => (
                   <label key={s.id} className="mb-1 flex cursor-pointer items-start gap-2 text-sm">
                     <input
                       type="checkbox"
@@ -429,7 +429,7 @@ function Wizard() {
                     </span>
                   </label>
                 ))}
-                <p className="mt-1 text-xs text-[var(--muted)]">Leave both unticked to show all CA options, or tick only the ones this quote should offer.</p>
+                <p className="mt-1 text-xs text-[var(--muted)]">Leave them unticked to show every CA option, or tick only the ones this quote should offer.</p>
               </div>
             ) : null}
           </div>
@@ -443,6 +443,7 @@ function Wizard() {
             planKind={planKind}
             caIds={caIds}
             includeCa={includeCa}
+            copy={state.quotationCopy}
           />
         </Card>
       </div>

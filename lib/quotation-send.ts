@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { assertSmtpReady, loadSmtpConfig, sendMail } from "@/lib/mail";
+import { normalizeQuotationCopy } from "@/lib/quotation-copy";
 import { buildQuotationEmail } from "@/lib/quotation-email";
 import { normalizeEmails } from "@/lib/quotation-cc";
 import { parseQuoteOptions, planKindFromLabel } from "@/lib/quotation-view";
@@ -33,8 +34,12 @@ export async function sendQuotationMail(quotationId: string) {
   assertSmtpReady(await loadSmtpConfig());
 
   await ensureQuoteTemplate();
-  const template = await prisma.emailTemplate.findUnique({ where: { id: QUOTE_TEMPLATE_ID } });
-  const setting = await prisma.setting.findUnique({ where: { key: "app" } });
+  const [template, setting, quotationSetting] = await Promise.all([
+    prisma.emailTemplate.findUnique({ where: { id: QUOTE_TEMPLATE_ID } }),
+    prisma.setting.findUnique({ where: { key: "app" } }),
+    prisma.setting.findUnique({ where: { key: "quotation" } }),
+  ]);
+  const copy = normalizeQuotationCopy(quotationSetting?.value);
   const companyName =
     setting?.value && typeof setting.value === "object" && "companyName" in setting.value
       ? String((setting.value as { companyName?: string }).companyName ?? "VOspaces")
@@ -79,6 +84,7 @@ export async function sendQuotationMail(quotationId: string) {
     leadName: quote.lead.name,
     items,
     options,
+    copy,
   });
 
   const job = await prisma.emailJob.create({

@@ -1,4 +1,4 @@
-import { BANK, BRAND_PROMISES, CA_SERVICES, VO_USES, WHY_CHOOSE_US } from "@/lib/quotation-copy";
+import { QUOTATION_LOGO, defaultQuotationCopy, type QuotationCopy } from "@/lib/quotation-copy";
 import { voPlanLabel } from "@/lib/catalog";
 import { formatInrNumber, withGst } from "@/lib/format";
 import { quotationPlainText } from "@/lib/quotation-text";
@@ -13,7 +13,7 @@ const MUTED = "#5e6a66";
 const LINE = "#e6e8ec";
 const SOFT = "#f6f7f8";
 const PAGE = "#eef0f3";
-const LOGO = "https://vospaces.com/images/logo.png";
+const LOGO = QUOTATION_LOGO;
 
 function esc(value: string) {
   return value
@@ -58,7 +58,7 @@ function headCell(label: string, align: "left" | "right" = "left", width?: strin
   return `<td bgcolor="${NAVY}" align="${align}"${width ? ` width="${width}"` : ""} style="padding:9px 10px;font-family:${FONT};font-size:11px;font-weight:700;letter-spacing:0.4px;text-transform:uppercase;color:#d7e3df;background:${NAVY}">${label}</td>`;
 }
 
-function pricingTable(spaces: QuoteSpace[]) {
+function pricingTable(spaces: QuoteSpace[], paymentLink: string) {
   const rows = spaces.map((space, index) => {
     const price = space.plans[0]?.price ?? 0;
     const payable = withGst(price);
@@ -76,7 +76,7 @@ function pricingTable(spaces: QuoteSpace[]) {
       </td>
       <td bgcolor="${bg}" valign="middle" align="right" style="padding:11px 10px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:13px;color:${INK};white-space:nowrap">₹${formatInrNumber(price)}</td>
       <td bgcolor="${bg}" valign="middle" align="right" style="padding:11px 10px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:13px;font-weight:700;color:${NAVY};white-space:nowrap">₹${formatInrNumber(payable)}</td>
-      <td bgcolor="${bg}" valign="middle" align="right" style="padding:8px 10px;border-bottom:1px solid ${LINE};white-space:nowrap">${payButton(BANK.paymentLink)}</td>
+      <td bgcolor="${bg}" valign="middle" align="right" style="padding:8px 10px;border-bottom:1px solid ${LINE};white-space:nowrap">${payButton(paymentLink)}</td>
     </tr>`;
   }).join("");
 
@@ -121,6 +121,7 @@ export function buildQuotationEmail({
   leadName,
   items,
   options,
+  copy = defaultQuotationCopy(),
 }: {
   templateSubject: string;
   templateBody: string;
@@ -128,18 +129,19 @@ export function buildQuotationEmail({
   leadName: string;
   items: QuotationItem[];
   options: QuoteOptions;
+  copy?: QuotationCopy;
 }) {
   const spaces = spacesFromItems(items);
   const caIds = items.filter((item) => item.kind === "ca").map((item) => item.spaceId || item.id);
   const showCa = options.includeCa !== false;
-  const cas = showCa ? CA_SERVICES.filter((s) => caIds.includes(s.id)) : [];
-  const caRows = cas.length ? cas : showCa ? [...CA_SERVICES] : [];
+  const cas = showCa ? copy.caServices.filter((s) => caIds.includes(s.id)) : [];
+  const caRows = cas.length ? cas : showCa ? copy.caServices : [];
   const greeting = leadName ? `Dear ${leadName},` : "Dear Sir or Madam,";
   const filledBody = fill(templateBody, vars).trim();
   const coverage = options.stateName ? esc(options.stateName) : "India";
   const plan = esc(voPlanLabel(options.planKind));
   const listings = spaces.length
-    ? pricingTable(spaces)
+    ? pricingTable(spaces, copy.bank.paymentLink)
     : para("Location options will appear here once they are added to this quotation.");
 
   const caBlock = caRows.length
@@ -148,7 +150,7 @@ export function buildQuotationEmail({
       ${caTable(caRows.map((service) => ({ name: service.name, description: service.description, price: service.price })))}`
     : "";
 
-  const useCells = VO_USES.map(
+  const useCells = copy.uses.map(
     (item) => `<td width="50%" valign="top" style="padding:0 12px 8px 0;font-family:${FONT};font-size:12px;line-height:1.45;color:${INK}">${esc(item)}</td>`,
   );
   const useRows: string[] = [];
@@ -156,7 +158,7 @@ export function buildQuotationEmail({
     useRows.push(`<tr>${useCells[i]}${useCells[i + 1] ?? "<td></td>"}</tr>`);
   }
 
-  const assurances = WHY_CHOOSE_US.map((item) => {
+  const assurances = copy.whyChooseUs.map((item) => {
     const idx = item.indexOf(": ");
     const title = idx === -1 ? item : item.slice(0, idx);
     const body = idx === -1 ? "" : item.slice(idx + 2);
@@ -186,7 +188,7 @@ export function buildQuotationEmail({
             <td style="padding:22px 28px 8px">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
                 <tr>
-                  <td valign="middle"><img src="${LOGO}" alt="VOspaces" width="140" style="display:block;border:0;height:auto"></td>
+                  <td valign="middle"><img src="${LOGO}" alt="VOspaces" width="160" height="35" style="display:block;border:0;outline:none;text-decoration:none;width:160px;height:35px"></td>
                   <td align="right" valign="middle">
                     <p style="margin:0;font-family:${FONT};font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:${MUTED}">Quotation</p>
                     <p style="margin:4px 0 0;font-family:${FONT};font-size:16px;font-weight:700;color:${NAVY}">Virtual office</p>
@@ -218,35 +220,36 @@ export function buildQuotationEmail({
           <tr>
             <td style="padding:24px 28px 32px">
               ${filledBody ? introHtml(filledBody) : para(greeting)}
-              ${para(`Select <strong>Pay now</strong> on the location you want to book. On Cashfree, enter the payable amount shown in that row. Prices are for 11 months and include 18% GST.`)}
+              ${copy.intro ? introHtml(copy.intro) : ""}
+              ${copy.payNote ? introHtml(copy.payNote) : ""}
               ${heading("Location options")}
               ${listings}
-              <p style="margin:8px 0 0;font-family:${FONT};font-size:12px;line-height:1.5;color:${MUTED}">Each row is a separate option. Pay now opens the VOspaces Cashfree page for that location.</p>
+              ${copy.pricingNote ? `<p style="margin:8px 0 0;font-family:${FONT};font-size:12px;line-height:1.5;color:${MUTED}">${esc(copy.pricingNote)}</p>` : ""}
               ${caBlock}
               ${heading("The address can be used for")}
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${useRows.join("")}</table>
               ${heading("Other ways to pay")}
-              ${para(`Bank transfer is available if you prefer not to pay online. Please share the payment reference with your account manager.`)}
+              ${copy.bankNote ? introHtml(copy.bankNote) : ""}
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid ${LINE}">
                 <tr>
-                  <td width="50%" style="padding:10px 12px;border-bottom:1px solid ${LINE};border-right:1px solid ${LINE};font-family:${FONT};font-size:12px;color:${MUTED}">Account name<br><strong style="color:${INK}">${esc(BANK.name)}</strong></td>
-                  <td width="50%" style="padding:10px 12px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:12px;color:${MUTED}">Account number<br><strong style="color:${INK}">${esc(BANK.account)}</strong></td>
+                  <td width="50%" style="padding:10px 12px;border-bottom:1px solid ${LINE};border-right:1px solid ${LINE};font-family:${FONT};font-size:12px;color:${MUTED}">Account name<br><strong style="color:${INK}">${esc(copy.bank.name)}</strong></td>
+                  <td width="50%" style="padding:10px 12px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:12px;color:${MUTED}">Account number<br><strong style="color:${INK}">${esc(copy.bank.account)}</strong></td>
                 </tr>
                 <tr>
-                  <td style="padding:10px 12px;border-right:1px solid ${LINE};font-family:${FONT};font-size:12px;color:${MUTED}">Account type<br><strong style="color:${INK}">${esc(BANK.type)}</strong></td>
-                  <td style="padding:10px 12px;font-family:${FONT};font-size:12px;color:${MUTED}">IFSC<br><strong style="color:${INK}">${esc(BANK.ifsc)}</strong></td>
+                  <td style="padding:10px 12px;border-right:1px solid ${LINE};font-family:${FONT};font-size:12px;color:${MUTED}">Account type<br><strong style="color:${INK}">${esc(copy.bank.type)}</strong></td>
+                  <td style="padding:10px 12px;font-family:${FONT};font-size:12px;color:${MUTED}">IFSC<br><strong style="color:${INK}">${esc(copy.bank.ifsc)}</strong></td>
                 </tr>
               </table>
               ${heading("Why companies choose VOspaces")}
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${assurances}</table>
-              <p style="margin:16px 0 0;font-family:${FONT};font-size:13px;line-height:1.6;color:${INK}">${BRAND_PROMISES.map((item) => `<strong>${esc(item.title)}.</strong> ${esc(item.body)}`).join(" ")}</p>
+              <p style="margin:16px 0 0;font-family:${FONT};font-size:13px;line-height:1.6;color:${INK}">${copy.promises.map((item) => `<strong>${esc(item.title)}.</strong> ${esc(item.body)}`).join(" ")}</p>
               ${vars.salesperson_name && !filledBody.includes(vars.salesperson_name) ? `<p style="margin:18px 0 0;font-family:${FONT};font-size:13px;line-height:1.5;color:${NAVY}"><strong>${esc(vars.salesperson_name)}</strong>${vars.salesperson_phone ? `<br>${esc(vars.salesperson_phone)}` : ""}<br><span style="color:${MUTED}">${esc(vars.company_name || "VOspaces")}</span></p>` : ""}
             </td>
           </tr>
           <tr>
             <td style="padding:16px 28px;border-top:1px solid ${LINE};background:${SOFT}">
               <p style="margin:0;font-family:${FONT};font-size:12px;color:${NAVY}">VOspaces · Virtual office addresses across India</p>
-              <p style="margin:4px 0 0;font-family:${FONT};font-size:12px;color:${MUTED}">Reply to this email if you would like a revised quotation.</p>
+              ${copy.closing ? `<p style="margin:4px 0 0;font-family:${FONT};font-size:12px;color:${MUTED}">${esc(copy.closing)}</p>` : ""}
             </td>
           </tr>
         </table>
@@ -263,7 +266,8 @@ export function buildQuotationEmail({
     planKind: options.planKind,
     caIds,
     includeCa: options.includeCa,
-  })}\n\nPay now on Cashfree for the location you choose. Enter the payable amount shown for that row:\n${BANK.paymentLink}`;
+    copy,
+  })}`;
 
   return {
     subject: fill(templateSubject, vars),

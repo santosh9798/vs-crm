@@ -1,6 +1,6 @@
 "use client";
 
-import { BANK, BRAND_PROMISES, CA_SERVICES, VO_USES, WHY_CHOOSE_US } from "@/lib/quotation-copy";
+import { QUOTATION_LOGO, defaultQuotationCopy, type QuotationCopy } from "@/lib/quotation-copy";
 import { formatInrNumber, withGst } from "@/lib/format";
 import { voPlanLabel, type VoPlanKind } from "@/lib/catalog";
 import type { CatalogSpace } from "@/lib/types";
@@ -14,6 +14,7 @@ export function QuotationDocument({
   planKind,
   caIds,
   includeCa,
+  copy = defaultQuotationCopy(),
 }: {
   leadName?: string;
   stateName: string;
@@ -21,33 +22,32 @@ export function QuotationDocument({
   planKind: VoPlanKind;
   caIds: string[];
   includeCa?: boolean;
+  copy?: QuotationCopy;
 }) {
   const greeting = leadName ? `Dear ${leadName},` : "Dear Sir,";
   const showCa = includeCa !== false;
-  const cas = showCa
-    ? CA_SERVICES.filter((s) => caIds.includes(s.id))
-    : [];
-  const caRows = cas.length ? cas : showCa ? [...CA_SERVICES] : [];
+  const cas = showCa ? copy.caServices.filter((s) => caIds.includes(s.id)) : [];
+  const caRows = cas.length ? cas : showCa ? copy.caServices : [];
 
   return (
     <article className="quotation-doc mx-auto max-w-4xl bg-white px-6 py-8 text-[15px] leading-relaxed text-[#1a1f1c] sm:px-10">
-      <p>{greeting}</p>
-      <p className="mt-4">
-        We are delighted to introduce <strong>VOspaces</strong>, your trusted partner for Virtual Office Solutions across India.
-        We take pride in helping businesses establish a professional presence while optimizing costs.
-      </p>
+      <img src={QUOTATION_LOGO} alt="VOspaces" width={160} height={35} className="h-[35px] w-40" />
+      <p className="mt-6">{greeting}</p>
+      {copy.intro.split(/\n{2,}/).filter(Boolean).map((paragraph) => (
+        <p key={paragraph} className="mt-4 whitespace-pre-wrap">{paragraph}</p>
+      ))}
 
       <h2 className="mt-8 text-base font-semibold">Why Choose Us?</h2>
       <ul className="mt-2 space-y-1">
-        {WHY_CHOOSE_US.map((item) => (
+        {copy.whyChooseUs.map((item) => (
           <li key={item}>✅ {item}</li>
         ))}
       </ul>
 
       <h2 className="mt-8 text-base font-semibold">Our Brand Promises</h2>
       <ul className="mt-2 space-y-2">
-        {BRAND_PROMISES.map((item) => (
-          <li key={item.title}>
+        {copy.promises.map((item) => (
+          <li key={`${item.title}-${item.body}`}>
             <strong>{item.title}:</strong> {item.body}
           </li>
         ))}
@@ -57,7 +57,7 @@ export function QuotationDocument({
         Options &amp; Pricing for Virtual Office{stateName ? ` (${stateName})` : ""}
       </h2>
       <p className="mt-1 text-sm text-[var(--muted)]">
-        {voPlanLabel(planKind)} · 11-month pricing. Total payable includes 18% GST. Each row is an option — the client picks one location.
+        {voPlanLabel(planKind)} · {copy.pricingNote}
       </p>
       {spaces.length === 0 ? (
         <p className="mt-3 text-sm text-[var(--muted)]">Select one or more locations to fill this table.</p>
@@ -132,34 +132,26 @@ export function QuotationDocument({
       ) : null}
 
       <h2 className="mt-8 text-base font-semibold">Virtual Office Address can be used for the following purposes:</h2>
-      <p className="mt-2 font-medium">Business Registration Plan</p>
-      <ul className="mt-1 list-disc space-y-1 pl-5">
-        {VO_USES.map((item) => (
+      <ul className="mt-2 list-disc space-y-1 pl-5">
+        {copy.uses.map((item) => (
           <li key={item}>{item}</li>
         ))}
       </ul>
 
-      <h2 className="mt-8 text-base font-semibold">Booking Process</h2>
+      <h2 className="mt-8 text-base font-semibold">Booking</h2>
+      <p className="mt-2 whitespace-pre-wrap">{copy.payNote}</p>
+      <p className="mt-2 whitespace-pre-wrap">{copy.bankNote}</p>
       <p className="mt-2">
-        As a next step if you want to proceed with the booking, we would request you to process the payment to confirm virtual office booking.
-        The payment can be made through the below given modes.
+        Payment link —{" "}
+        <a className="text-[var(--accent)] underline" href={copy.bank.paymentLink} target="_blank" rel="noreferrer">{copy.bank.paymentLink}</a>
       </p>
-      <p className="mt-3">
-        <strong>Mode 1:</strong> Book from the website directly — Select the virtual office link from the above options based on your preferred location.
-      </p>
-      <p className="mt-2">
-        <strong>Mode 2:</strong> Payment Link for Virtual Office —{" "}
-        <a className="text-[var(--accent)] underline" href={BANK.paymentLink} target="_blank" rel="noreferrer">{BANK.paymentLink}</a>
-        {" "}(Please enter the total payable amount and make the payment). The payable amount is mentioned above.
-      </p>
-      <p className="mt-2"><strong>Mode 3:</strong> Bank Transfer</p>
-      <div className="mt-1 ml-4 text-sm">
-        <p>A/c Name: {BANK.name}</p>
-        <p>A/c No: {BANK.account}</p>
-        <p>A/c Type: {BANK.type}</p>
-        <p>IFSC: {BANK.ifsc}</p>
+      <div className="mt-2 text-sm">
+        <p>A/c Name: {copy.bank.name}</p>
+        <p>A/c No: {copy.bank.account}</p>
+        <p>A/c Type: {copy.bank.type}</p>
+        <p>IFSC: {copy.bank.ifsc}</p>
       </div>
-      <p className="mt-2"><strong>Mode 4:</strong> Scan and Pay</p>
+      {copy.closing ? <p className="mt-6 whitespace-pre-wrap">{copy.closing}</p> : null}
     </article>
   );
 }

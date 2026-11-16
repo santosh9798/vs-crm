@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import type { AppState } from "@/lib/bootstrap";
+import { defaultQuotationCopy, type QuotationCopy } from "@/lib/quotation-copy";
 import type {
   ActivityStatus,
   ActivityType,
@@ -67,6 +68,7 @@ type DemoContextValue = {
   setAssignmentShares: (shares: AssignmentShare[]) => Promise<void>;
   upsertTemplate: (t: EmailTemplate) => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  updateQuotationCopy: (copy: QuotationCopy) => Promise<void>;
   reprocessEvent: (id: string, opts?: { silent?: boolean }) => Promise<boolean>;
   updatePassword: (password: string) => Promise<void>;
 };
@@ -93,6 +95,7 @@ const emptyState = (): DemoState => ({
     smtp: { host: "", port: "587", username: "", password: "", fromName: "VOspaces", fromEmail: "" },
     meta: { verifyToken: "", appSecret: "", pageAccessToken: "", pageId: "" },
   },
+  quotationCopy: defaultQuotationCopy(),
   sessionUserId: null,
 });
 
@@ -360,6 +363,14 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [act, toast],
   );
 
+  const updateQuotationCopy = useCallback(
+    async (copy: QuotationCopy) => {
+      await act("quotationCopy.update", copy as unknown as Record<string, unknown>);
+      toast("Quotation text saved");
+    },
+    [act, toast],
+  );
+
   const updateSettings = useCallback(
     async (patch: Partial<AppSettings>) => {
       await act("settings.update", patch);
@@ -418,6 +429,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     upsertUser,
     setAssignmentShares,
     upsertTemplate,
+    updateQuotationCopy,
     updateSettings,
     reprocessEvent,
     updatePassword,

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { ensureQuotationItemState } from "@/lib/ensure-quotation-state";
 import { canViewAllLeads, toUserDto } from "@/lib/auth";
 import { decryptSecret } from "@/lib/crypto-secret";
+import { normalizeQuotationCopy, type QuotationCopy } from "@/lib/quotation-copy";
 import { customMap } from "@/lib/custom-values";
 import { requiredIso, toUiActivity, toUiSource } from "@/lib/map";
 import type {
@@ -40,6 +41,7 @@ export type AppState = {
   assignmentShares: AssignmentShare[];
   incomingEvents: IncomingEvent[];
   settings: AppSettings;
+  quotationCopy: QuotationCopy;
 };
 
 function settingsFromJson(raw: unknown): AppSettings {
@@ -116,7 +118,7 @@ export async function loadAppState(user: User): Promise<AppState> {
     ? { deletedAt: null }
     : { deletedAt: null, assignedToId: user.id };
 
-  const [users, stages, fields, leads, notes, activities, quotations, emailJobs, notifications, templates, shares, events, setting] =
+  const [users, stages, fields, leads, notes, activities, quotations, emailJobs, notifications, templates, shares, events, setting, quotationSetting] =
     await Promise.all([
       prisma.user.findMany({ include: { permissions: true }, orderBy: { createdAt: "asc" } }),
       prisma.leadStage.findMany({ orderBy: { position: "asc" } }),
@@ -133,6 +135,7 @@ export async function loadAppState(user: User): Promise<AppState> {
         ? prisma.incomingEvent.findMany({ orderBy: { receivedAt: "desc" }, take: 100 })
         : Promise.resolve([]),
       prisma.setting.findUnique({ where: { key: "app" } }),
+      prisma.setting.findUnique({ where: { key: "quotation" } }),
     ]);
 
   const mappedUsers: User[] = users.map(toUserDto);
@@ -259,5 +262,6 @@ export async function loadAppState(user: User): Promise<AppState> {
     assignmentShares: mappedShares,
     incomingEvents: mappedEvents,
     settings: settingsFromJson(setting?.value),
+    quotationCopy: normalizeQuotationCopy(quotationSetting?.value),
   };
 }
