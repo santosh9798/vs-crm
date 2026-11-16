@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { ensureQuotationItemState } from "@/lib/ensure-quotation-state";
 import { canViewAllLeads, toUserDto } from "@/lib/auth";
 import { decryptSecret } from "@/lib/crypto-secret";
 import { customMap } from "@/lib/custom-values";
@@ -109,6 +110,7 @@ function mapLead(
 }
 
 export async function loadAppState(user: User): Promise<AppState> {
+  await ensureQuotationItemState();
   const viewAll = canViewAllLeads(user);
   const leadWhere = viewAll
     ? { deletedAt: null }
