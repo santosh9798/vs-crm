@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { QuotationCcField } from "@/components/quotation-cc";
-import { quotationPlainText, QuotationDocument } from "@/components/quotation-document";
+import { quotationPlainText } from "@/components/quotation-document";
+import { QuotationLetterEditor } from "@/components/quotation-letter-editor";
 import { Badge, Button, Card, PageHeader } from "@/components/ui";
 import { useDemo, useUserMap } from "@/lib/demo-store";
 import { formatDateTime, formatInr } from "@/lib/format";
@@ -13,7 +14,8 @@ import { documentPropsFromQuotation, parseQuoteOptions } from "@/lib/quotation-v
 export default function QuotationDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { state, visibleLeads, can, isAdmin, sendQuotation, toast } = useDemo();
+  const { state, visibleLeads, can, isAdmin, sendQuotation, toast, updateQuotationCopy } = useDemo();
+  const flushLetter = useRef<(() => Promise<void>) | null>(null);
   const users = useUserMap();
   const quote = state.quotations.find((q) => q.id === id);
   const lead = quote
@@ -56,6 +58,7 @@ export default function QuotationDetailPage() {
     }
     setSending(true);
     try {
+      await flushLetter.current?.();
       const result = await sendQuotation(quote.id, ccEmails);
       if (result.mailError) toast(result.mailError, "err");
       else toast(`Quotation emailed to ${quote.recipient}${ccEmails.length ? ` (cc ${ccEmails.join(", ")})` : ""}`);
@@ -130,7 +133,13 @@ export default function QuotationDetailPage() {
       ) : null}
 
       <Card className="overflow-auto p-0 print:border-0 print:shadow-none">
-        <QuotationDocument {...doc} copy={state.quotationCopy} />
+        <QuotationLetterEditor
+          editable={isAdmin}
+          copy={state.quotationCopy}
+          onSave={updateQuotationCopy}
+          flushRef={flushLetter}
+          {...doc}
+        />
       </Card>
     </div>
   );

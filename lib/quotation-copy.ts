@@ -1,3 +1,5 @@
+import { sanitizeLetterHtml } from "@/lib/quotation-letter";
+
 export type QuotationPromise = { title: string; body: string };
 
 export type QuotationCaService = {
@@ -26,6 +28,7 @@ export type QuotationCopy = {
   closing: string;
   bank: QuotationBank;
   caServices: QuotationCaService[];
+  letterHtml?: string;
 };
 
 export const DEFAULT_QUOTATION_COPY: QuotationCopy = {
@@ -150,5 +153,8 @@ export function normalizeQuotationCopy(raw: unknown): QuotationCopy {
       paymentLink: String(bank?.paymentLink ?? DEFAULT_QUOTATION_COPY.bank.paymentLink).trim() || DEFAULT_QUOTATION_COPY.bank.paymentLink,
     },
     caServices,
+    letterHtml: typeof value.letterHtml === "string" && value.letterHtml.trim()
+      ? sanitizeLetterHtml(value.letterHtml)
+      : undefined,
   };
 }

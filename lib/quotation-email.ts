@@ -1,6 +1,7 @@
 import { QUOTATION_LOGO, defaultQuotationCopy, type QuotationCopy } from "@/lib/quotation-copy";
 import { voPlanLabel } from "@/lib/catalog";
 import { formatInrNumber, withGst } from "@/lib/format";
+import { paymentLinkFromLetter, splitLetter } from "@/lib/quotation-letter";
 import { quotationPlainText } from "@/lib/quotation-text";
 import { spacesFromItems, type QuoteOptions } from "@/lib/quotation-view";
 import type { QuotationItem } from "@/lib/types";
@@ -40,6 +41,17 @@ function heading(text: string) {
 
 function para(text: string) {
   return `<p style="margin:0 0 14px;font-family:${FONT};font-size:15px;line-height:1.7;color:${INK}">${text}</p>`;
+}
+
+function emailLetter(fragment: string) {
+  return fragment
+    .replace(/<h2>/g, `<h2 style="margin:28px 0 10px;font-family:${FONT};font-size:16px;line-height:1.3;color:${NAVY};font-weight:700">`)
+    .replace(/<h3>/g, `<h3 style="margin:22px 0 8px;font-family:${FONT};font-size:15px;line-height:1.3;color:${NAVY};font-weight:700">`)
+    .replace(/<p>/g, `<p style="margin:0 0 12px;font-family:${FONT};font-size:14px;line-height:1.6;color:${INK}">`)
+    .replace(/<ul>/g, `<ul style="margin:0 0 14px;padding-left:18px">`)
+    .replace(/<ol>/g, `<ol style="margin:0 0 14px;padding-left:18px">`)
+    .replace(/<li>/g, `<li style="margin:0 0 6px;font-family:${FONT};font-size:14px;line-height:1.5;color:${INK}">`)
+    .replace(/<a /g, `<a style="color:${GREEN}" `);
 }
 
 function payButton(href: string) {
@@ -140,8 +152,10 @@ export function buildQuotationEmail({
   const filledBody = fill(templateBody, vars).trim();
   const coverage = options.stateName ? esc(options.stateName) : "India";
   const plan = esc(voPlanLabel(options.planKind));
+  const letter = copy.letterHtml ? splitLetter(copy.letterHtml) : null;
+  const payLink = letter ? paymentLinkFromLetter(copy.letterHtml ?? "", copy.bank.paymentLink) : copy.bank.paymentLink;
   const listings = spaces.length
-    ? pricingTable(spaces, copy.bank.paymentLink)
+    ? pricingTable(spaces, payLink)
     : para("Location options will appear here once they are added to this quotation.");
 
   const caBlock = caRows.length
@@ -220,7 +234,11 @@ export function buildQuotationEmail({
           <tr>
             <td style="padding:24px 28px 32px">
               ${filledBody ? introHtml(filledBody) : para(greeting)}
-              ${copy.intro ? introHtml(copy.intro) : ""}
+              ${letter ? `${emailLetter(letter.before)}
+              ${heading("Location options")}
+              ${listings}
+              ${caBlock}
+              ${emailLetter(letter.after)}` : `${copy.intro ? introHtml(copy.intro) : ""}
               ${copy.payNote ? introHtml(copy.payNote) : ""}
               ${heading("Location options")}
               ${listings}
@@ -242,14 +260,14 @@ export function buildQuotationEmail({
               </table>
               ${heading("Why companies choose VOspaces")}
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${assurances}</table>
-              <p style="margin:16px 0 0;font-family:${FONT};font-size:13px;line-height:1.6;color:${INK}">${copy.promises.map((item) => `<strong>${esc(item.title)}.</strong> ${esc(item.body)}`).join(" ")}</p>
+              <p style="margin:16px 0 0;font-family:${FONT};font-size:13px;line-height:1.6;color:${INK}">${copy.promises.map((item) => `<strong>${esc(item.title)}.</strong> ${esc(item.body)}`).join(" ")}</p>`}
               ${vars.salesperson_name && !filledBody.includes(vars.salesperson_name) ? `<p style="margin:18px 0 0;font-family:${FONT};font-size:13px;line-height:1.5;color:${NAVY}"><strong>${esc(vars.salesperson_name)}</strong>${vars.salesperson_phone ? `<br>${esc(vars.salesperson_phone)}` : ""}<br><span style="color:${MUTED}">${esc(vars.company_name || "VOspaces")}</span></p>` : ""}
             </td>
           </tr>
           <tr>
             <td style="padding:16px 28px;border-top:1px solid ${LINE};background:${SOFT}">
               <p style="margin:0;font-family:${FONT};font-size:12px;color:${NAVY}">VOspaces · Virtual office addresses across India</p>
-              ${copy.closing ? `<p style="margin:4px 0 0;font-family:${FONT};font-size:12px;color:${MUTED}">${esc(copy.closing)}</p>` : ""}
+              ${!letter && copy.closing ? `<p style="margin:4px 0 0;font-family:${FONT};font-size:12px;color:${MUTED}">${esc(copy.closing)}</p>` : ""}
             </td>
           </tr>
         </table>

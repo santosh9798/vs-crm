@@ -1,10 +1,11 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { loadCatalog, MOCK_CATALOG, voPlanLabel, voPrice, type ResolvedCatalog, type VoPlanKind } from "@/lib/catalog";
 import { QuotationCcField } from "@/components/quotation-cc";
-import { quotationPlainText, QuotationDocument } from "@/components/quotation-document";
+import { quotationPlainText } from "@/components/quotation-document";
+import { QuotationLetterEditor } from "@/components/quotation-letter-editor";
 import { useDemo } from "@/lib/demo-store";
 import { formatInrNumber, withGst } from "@/lib/format";
 import { Button, Card, Field, Input, PageHeader, Select, cn } from "@/components/ui";
@@ -27,7 +28,8 @@ function pricedSpace(space: CatalogSpace, kind: VoPlanKind): CatalogSpace {
 function Wizard() {
   const params = useSearchParams();
   const router = useRouter();
-  const { visibleLeads, currentUser, addQuotation, toast, state } = useDemo();
+  const { visibleLeads, currentUser, addQuotation, toast, state, isAdmin, updateQuotationCopy } = useDemo();
+  const flushLetter = useRef<(() => Promise<void>) | null>(null);
   const [leadId, setLeadId] = useState(params.get("leadId") ?? visibleLeads[0]?.id ?? "");
   const [stateIds, setStateIds] = useState<string[]>([]);
   const [stateQuery, setStateQuery] = useState("");
@@ -201,6 +203,7 @@ function Wizard() {
     }
     setSaving(as);
     try {
+      await flushLetter.current?.();
       const created = await addQuotation({
         leadId: lead.id,
         createdBy: currentUser.id,
@@ -436,14 +439,17 @@ function Wizard() {
         </Card>
 
         <Card className="overflow-auto p-0 print:border-0 print:shadow-none">
-          <QuotationDocument
+          <QuotationLetterEditor
+            editable={isAdmin}
+            copy={state.quotationCopy}
+            onSave={updateQuotationCopy}
+            flushRef={flushLetter}
             leadName={lead?.name}
             stateName={stateName}
             spaces={selectedSpaces}
             planKind={planKind}
             caIds={caIds}
             includeCa={includeCa}
-            copy={state.quotationCopy}
           />
         </Card>
       </div>

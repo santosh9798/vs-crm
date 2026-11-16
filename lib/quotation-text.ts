@@ -1,4 +1,5 @@
 import { defaultQuotationCopy, type QuotationCopy } from "@/lib/quotation-copy";
+import { letterPlain, splitLetter } from "@/lib/quotation-letter";
 import { voPlanLabel, type VoPlanKind } from "@/lib/catalog";
 import { formatInrNumber, withGst } from "@/lib/format";
 import type { CatalogSpace } from "@/lib/types";
@@ -30,6 +31,25 @@ export function quotationPlainText({
     const price = space.plans[0]?.price ?? 0;
     return `${i + 1}\t${space.location || space.name}\t${space.city || ""}\t${space.state || ""}\t${formatInrNumber(price)}\t${formatInrNumber(withGst(price))}\t${space.listingUrl || ""}`;
   });
+
+  if (copy.letterHtml) {
+    const letter = splitLetter(copy.letterHtml);
+    return [
+      greeting,
+      "",
+      letterPlain(letter.before),
+      "",
+      `Options & Pricing for Virtual Office${stateName ? ` (${stateName})` : ""}`,
+      voPlanLabel(planKind),
+      "Option\tLocation\tCity\tState\t11-month Pricing (INR)\tTotal Payable (with 18% GST)\tVirtual Office Link",
+      ...options,
+      ...(caRows.length
+        ? ["", "Optional Service - CA (one-time cost)", ...caRows]
+        : []),
+      "",
+      letterPlain(letter.after),
+    ].join("\n");
+  }
 
   return [
     greeting,
