@@ -5,13 +5,16 @@ import { encryptSecret } from "@/lib/crypto-secret";
 import { slugify } from "@/lib/format";
 import { toDbSource } from "@/lib/map";
 import { resetAssignmentCounts, validateShares } from "@/lib/assignment";
-import { createManualLead, processWebsiteEvent, saveCustomValues } from "@/lib/ingest";
+import { createManualLead, lookupManualDuplicate, processWebsiteEvent, saveCustomValues } from "@/lib/ingest";
 import { inspectStoredPageToken, processMetaEvent } from "@/lib/meta";
 import { sendMail } from "@/lib/mail";
 import { sendQuotationMail } from "@/lib/quotation-send";
 import { normalizeEmails } from "@/lib/quotation-cc";
 import { normalizeQuotationCopy } from "@/lib/quotation-copy";
 import { encodeQuoteOptions, parseQuoteOptions, type QuoteOptions } from "@/lib/quotation-view";
+import { cleanGroupName, inactiveFieldGroupsFrom } from "@/lib/field-groups";
+import { isBuiltinSource } from "@/lib/sources";
+import { parseOptionalDate } from "@/lib/todos";
 import type {
   ActivityStatus,
   ActivityType,
@@ -21,17 +24,21 @@ import type {
   EmailTemplate,
   FieldType,
   Lead,
-  LeadSource,
   Permissions,
   QuotationItem,
   QuotationStatus,
   Stage,
   StageKind,
+  TodoStatus,
   User,
 } from "@/lib/types";
 
 function isMaskedSecret(value?: string) {
   return !value || /^•+$/.test(value.trim());
+}
+
+function fieldGroup(value: unknown) {
+  return cleanGroupName(value) || "Enquiry details";
 }
 
 function initialsOf(name: string) {
@@ -41,6 +48,15 @@ function initialsOf(name: string) {
     .join("")
     .slice(0, 2)
     .toUpperCase();
+}
+
+async function assertKnownSource(name: string) {
+  const trimmed = name.trim().replace(/\s+/g, " ");
+  const row = await prisma.leadSourceOption.findFirst({
+    where: { name: { equals: trimmed, mode: "insensitive" } },
+  });
+  if (!row) throw new Error("Choose a source");
+  return row.name;
 }
 
 async function assertLead(user: User, leadId: string) {
@@ -59,7 +75,7 @@ export async function runAction(user: User, type: string, payload: Record<string
         email: String(payload.email ?? ""),
         state: String(payload.state ?? ""),
         city: String(payload.city ?? ""),
-        source: (payload.source as LeadSource) ?? "Manual",
+        source: await assertKnownSource(String(payload.source ?? "Manual")),
         stageId: String(payload.stageId ?? "st_new"),
         assignedTo: String(payload.assignedTo ?? user.id),
         createdBy: user.id,
@@ -67,12 +83,17 @@ export async function runAction(user: User, type: string, payload: Record<string
         original: { raw: (payload.original as { raw: Record<string, string> })?.raw ?? {} },
         customValues: (payload.customValues as Record<string, string | number | boolean | null>) ?? {},
       });
-      return { leadId: created.id };
+      return { leadId: created.lead.id, duplicate: created.duplicate };
+    }
+    case "lead.duplicateCheck": {
+      const match = await lookupManualDuplicate(String(payload.mobile ?? ""), String(payload.email ?? ""));
+      return { match };
     }
     case "lead.update": {
       const id = String(payload.id);
       const patch = (payload.patch ?? {}) as Partial<Lead>;
       const lead = await assertLead(user, id);
+      const source = patch.source ? await assertKnownSource(String(patch.source)) : undefined;
       if (patch.assignedTo && patch.assignedTo !== lead.assignedToId) {
         if (!isAdmin(user) && !can(user, "reassign_leads")) throw new Error("Cannot reassign");
       }
@@ -90,13 +111,19 @@ export async function runAction(user: User, type: string, payload: Record<string
             assignedToId: patch.assignedTo ?? undefined,
             followupsDisabled: patch.followupsDisabled ?? undefined,
             unsubscribed: patch.unsubscribed ?? undefined,
-            source: patch.source ? toDbSource(patch.source) : undefined,
+            source,
           },
         });
         if (patch.customValues) await saveCustomValues(id, patch.customValues, tx);
         if (patch.stageId && patch.stageId !== lead.stageId) {
           await tx.stageHistory.create({
-            data: { leadId: id, fromStageId: lead.stageId, toStageId: patch.stageId, userId: user.id },
+            data: {
+              leadId: id,
+              fromStageId: lead.stageId,
+              toStageId: patch.stageId,
+              userId: user.id,
+              note: String(payload.stageNote ?? "").trim(),
+            },
           });
           await tx.notification.create({
             data: {
@@ -144,14 +171,77 @@ export async function runAction(user: User, type: string, payload: Record<string
       });
       return { ok: true };
     }
+    case "todo.create": {
+      const title = String(payload.title ?? "").trim();
+      if (!title) throw new Error("Add a task title");
+      await prisma.todo.create({
+        data: {
+          title,
+          notes: String(payload.notes ?? "").trim(),
+          ownerId: user.id,
+          dueAt: parseOptionalDate(payload.dueAt),
+          remindAt: parseOptionalDate(payload.remindAt),
+        },
+      });
+      return { ok: true };
+    }
+    case "todo.update": {
+      const id = String(payload.id ?? "");
+      const task = await prisma.todo.findUnique({ where: { id } });
+      if (!task) throw new Error("Task not found");
+      if (task.ownerId !== user.id) throw new Error("Not allowed");
+      const title = String(payload.title ?? "").trim();
+      if (!title) throw new Error("Add a task title");
+      const remindAt = parseOptionalDate(payload.remindAt);
+      const remindChanged = (task.remindAt?.getTime() ?? null) !== (remindAt?.getTime() ?? null);
+      await prisma.todo.update({
+        where: { id },
+        data: {
+          title,
+          notes: String(payload.notes ?? "").trim(),
+          dueAt: parseOptionalDate(payload.dueAt),
+          remindAt,
+          remindedAt: remindChanged ? null : task.remindedAt,
+        },
+      });
+      return { ok: true };
+    }
+    case "todo.complete": {
+      const id = String(payload.id ?? "");
+      const task = await prisma.todo.findUnique({ where: { id } });
+      if (!task) throw new Error("Task not found");
+      if (task.ownerId !== user.id) throw new Error("Not allowed");
+      const status: TodoStatus = payload.status === "open" ? "open" : "done";
+      await prisma.todo.update({
+        where: { id },
+        data: {
+          status,
+          completedAt: status === "done" ? new Date() : null,
+        },
+      });
+      return { ok: true };
+    }
+    case "todo.delete": {
+      const id = String(payload.id ?? "");
+      const task = await prisma.todo.findUnique({ where: { id } });
+      if (!task) throw new Error("Task not found");
+      if (task.ownerId !== user.id) throw new Error("Not allowed");
+      await prisma.todo.delete({ where: { id } });
+      return { ok: true };
+    }
     case "activity.complete": {
       const id = String(payload.id);
       const activity = await prisma.activity.findUnique({ where: { id } });
       if (!activity) throw new Error("Activity not found");
       await assertLead(user, activity.leadId);
+      if (activity.status === "completed") return { ok: true };
       await prisma.activity.update({
         where: { id },
-        data: { status: "completed", completedAt: new Date() },
+        data: {
+          status: "completed",
+          completedAt: new Date(),
+          feedback: String(payload.note ?? "").trim(),
+        },
       });
       return { ok: true };
     }
@@ -255,9 +345,16 @@ export async function runAction(user: User, type: string, payload: Record<string
       return { to };
     }
     case "field.upsert": {
-      if (!isAdmin(user) && !can(user, "create_fields")) throw new Error("Cannot manage fields");
+      if (!isAdmin(user)) throw new Error("Admin only");
       const field = payload as Partial<CustomField> & { label: string; type: FieldType };
+      const group = fieldGroup(field.group);
       if (field.id) {
+        const current = await prisma.customField.findUnique({ where: { id: field.id } });
+        let position = current?.position;
+        if (current && current.group !== group) {
+          const last = await prisma.customField.findFirst({ where: { group }, orderBy: { position: "desc" } });
+          position = (last?.position ?? -1) + 1;
+        }
         await prisma.customField.update({
           where: { id: field.id },
           data: {
@@ -266,11 +363,13 @@ export async function runAction(user: User, type: string, payload: Record<string
             options: field.options ?? [],
             required: field.required,
             isActive: field.isActive,
-            group: field.group,
+            group,
+            position,
             defaultValue: field.defaultValue,
           },
         });
       } else {
+        const last = await prisma.customField.findFirst({ where: { group }, orderBy: { position: "desc" } });
         await prisma.customField.create({
           data: {
             key: slugify(field.label),
@@ -278,12 +377,70 @@ export async function runAction(user: User, type: string, payload: Record<string
             type: field.type,
             options: field.options ?? [],
             required: field.required ?? false,
-            group: field.group ?? "Enquiry details",
+            group,
             defaultValue: field.defaultValue ?? "",
+            position: (last?.position ?? -1) + 1,
             createdById: user.id,
           },
         });
       }
+      return { ok: true };
+    }
+    case "fieldGroup.setActive": {
+      if (!isAdmin(user)) throw new Error("Admin only");
+      const name = String(payload.name ?? "").trim();
+      if (!name) throw new Error("Group name is required");
+      const active = Boolean(payload.isActive);
+      const current = await prisma.setting.findUnique({ where: { key: "fieldGroups" } });
+      const inactive = inactiveFieldGroupsFrom(current?.value).filter((group) => group !== name);
+      if (!active) inactive.push(name);
+      await prisma.setting.upsert({
+        where: { key: "fieldGroups" },
+        update: { value: { inactive } },
+        create: { key: "fieldGroups", value: { inactive } },
+      });
+      return { ok: true };
+    }
+    case "fieldGroup.rename": {
+      if (!isAdmin(user)) throw new Error("Admin only");
+      const from = cleanGroupName(payload.from);
+      const typed = cleanGroupName(payload.to);
+      if (!from || !typed) throw new Error("Group name is required");
+      const moving = await prisma.customField.findMany({ where: { group: from }, orderBy: { position: "asc" } });
+      if (moving.length === 0) throw new Error("Group not found");
+      const match = await prisma.customField.findFirst({
+        where: { group: { equals: typed, mode: "insensitive" } },
+      });
+      const to = match?.group ?? typed;
+      if (to === from) return { ok: true };
+      const merging = Boolean(match && match.group !== from);
+      const last = merging
+        ? await prisma.customField.findFirst({ where: { group: to }, orderBy: { position: "desc" } })
+        : null;
+      const start = (last?.position ?? -1) + 1;
+      await prisma.$transaction(async (tx) => {
+        for (const [index, field] of moving.entries()) {
+          await tx.customField.update({
+            where: { id: field.id },
+            data: { group: to, position: merging ? start + index : field.position },
+          });
+        }
+        const current = await tx.setting.findUnique({ where: { key: "fieldGroups" } });
+        const previous = inactiveFieldGroupsFrom(current?.value);
+        if (!previous.includes(from)) return;
+        const inactive = previous.filter((group) => group !== from);
+        if (!merging) inactive.push(to);
+        await tx.setting.update({ where: { key: "fieldGroups" }, data: { value: { inactive } } });
+      });
+      return { ok: true };
+    }
+    case "field.reorder": {
+      if (!isAdmin(user)) throw new Error("Admin only");
+      const ids = Array.isArray(payload.ids) ? payload.ids.map(String).filter(Boolean) : [];
+      if (ids.length === 0) return { ok: true };
+      await prisma.$transaction(
+        ids.map((id, position) => prisma.customField.update({ where: { id }, data: { position } })),
+      );
       return { ok: true };
     }
     case "stage.upsert": {
@@ -509,6 +666,28 @@ export async function runAction(user: User, type: string, payload: Record<string
     case "meta.checkToken": {
       if (!isAdmin(user)) throw new Error("Admin only");
       return inspectStoredPageToken();
+    }
+    case "source.create": {
+      if (!isAdmin(user)) throw new Error("Admin only");
+      const name = String(payload.name ?? "").trim().replace(/\s+/g, " ");
+      if (name.length < 2 || name.length > 40) throw new Error("Use 2 to 40 characters");
+      const existing = await prisma.leadSourceOption.findMany();
+      if (existing.some((row) => row.name.toLowerCase() === name.toLowerCase()) || isBuiltinSource(name)) {
+        throw new Error("That source already exists");
+      }
+      const position = existing.reduce((max, row) => Math.max(max, row.position), -1) + 1;
+      await prisma.leadSourceOption.create({ data: { name, builtIn: false, position } });
+      return { ok: true };
+    }
+    case "source.delete": {
+      if (!isAdmin(user)) throw new Error("Admin only");
+      const row = await prisma.leadSourceOption.findUnique({ where: { id: String(payload.id) } });
+      if (!row) throw new Error("Source not found");
+      if (row.builtIn) throw new Error("Website, Meta Ads, Google Ads and Manual cannot be deleted");
+      const used = await prisma.lead.count({ where: { source: row.name, deletedAt: null } });
+      if (used > 0) throw new Error("This source is still used by leads");
+      await prisma.leadSourceOption.delete({ where: { id: row.id } });
+      return { ok: true };
     }
     case "password.update": {
       const password = String(payload.password ?? "");

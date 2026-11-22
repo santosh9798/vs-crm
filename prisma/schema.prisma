@@ -43,6 +43,11 @@ enum ActivityStatus {
   completed
 }
 
+enum TodoStatus {
+  open
+  done
+}
+
 enum EmailJobStatus {
   scheduled
   sent
@@ -107,6 +112,25 @@ model User {
   assignmentsFrom      AssignmentHistory[] @relation("AssignmentFrom")
   assignmentsTo        AssignmentHistory[] @relation("AssignmentTo")
   assignmentShares     AssignmentShare[]
+  todos                Todo[]
+}
+
+model Todo {
+  id          String     @id @default(cuid())
+  title       String
+  notes       String     @default("")
+  ownerId     String
+  owner       User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  status      TodoStatus @default(open)
+  dueAt       DateTime?
+  remindAt    DateTime?
+  remindedAt  DateTime?
+  completedAt DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([ownerId, status])
+  @@index([remindAt])
 }
 
 model UserPermission {
@@ -132,6 +156,13 @@ model LeadStage {
   toHist    StageHistory[] @relation("ToStage")
 }
 
+model LeadSourceOption {
+  id       String  @id @default(cuid())
+  name     String  @unique
+  builtIn  Boolean @default(false)
+  position Int     @default(0)
+}
+
 model Lead {
   id               String        @id @default(cuid())
   name             String
@@ -141,7 +172,7 @@ model Lead {
   emailLower       String        @default("")
   state            String        @default("")
   city             String        @default("")
-  source           LeadSource
+  source           String
   stageId          String
   stage            LeadStage     @relation(fields: [stageId], references: [id])
   assignedToId     String
@@ -215,6 +246,7 @@ model StageHistory {
   toStage      LeadStage @relation("ToStage", fields: [toStageId], references: [id])
   userId       String
   user         User      @relation(fields: [userId], references: [id])
+  note         String    @default("")
   changedAt    DateTime  @default(now())
 }
 
@@ -271,6 +303,7 @@ model Activity {
   assignedTo  User           @relation(fields: [assignedToId], references: [id])
   status      ActivityStatus @default(pending)
   completedAt DateTime?
+  feedback    String         @default("")
 }
 
 model CustomField {
@@ -285,6 +318,7 @@ model CustomField {
   createdBy    User      @relation(fields: [createdById], references: [id])
   group        String    @default("Enquiry details")
   defaultValue String    @default("")
+  position     Int       @default(0)
   values       CustomFieldValue[]
 }
 

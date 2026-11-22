@@ -4,11 +4,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { useDemo } from "@/lib/demo-store";
-import { FieldGroup, groupedFields } from "@/components/custom-field-input";
+import { FieldGroup, GroupField, groupedFields, resolveGroupName } from "@/components/custom-field-input";
 import { PlannedActivities, ScheduleActivityModal, type DraftActivity } from "@/components/schedule-activity";
 import { Button, Card, Field, Input, Modal, Select, Textarea, cn } from "@/components/ui";
 import { citiesInState, locationsInPlace, planNamesFromCatalog, useCatalog } from "@/lib/use-catalog";
-import type { FieldType, LeadSource } from "@/lib/types";
+import type { FieldType } from "@/lib/types";
 
 const FIELD_TYPES: FieldType[] = ["text", "number", "email", "phone", "dropdown", "date", "datetime", "checkbox", "textarea"];
 
@@ -19,7 +19,7 @@ function defaultsFrom(fields: { key: string; defaultValue: string; type: FieldTy
 }
 
 export default function NewLeadPage() {
-  const { addLead, addActivity, addNote, currentUser, state, upsertCustomField, can, isAdmin, toast } = useDemo();
+  const { addLead, addActivity, addNote, checkLeadDuplicate, currentUser, state, upsertCustomField, reorderCustomFields, isAdmin, toast } = useDemo();
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState("");
@@ -31,7 +31,7 @@ export default function NewLeadPage() {
     state.settings.catalogApiUrl,
     state.settings.catalogApiKey,
   );
-  const [source, setSource] = useState<LeadSource>("Manual");
+  const [source, setSource] = useState("Manual");
   const [assignedTo, setAssignedTo] = useState(currentUser?.id ?? "");
   const [stageId, setStageId] = useState("st_new");
   const [message, setMessage] = useState("");
@@ -44,14 +44,42 @@ export default function NewLeadPage() {
   const [propLabel, setPropLabel] = useState("");
   const [propType, setPropType] = useState<FieldType>("text");
   const [propGroup, setPropGroup] = useState("Enquiry details");
+  const [propNewGroup, setPropNewGroup] = useState("");
   const [propOptions, setPropOptions] = useState("");
+  const [duplicate, setDuplicate] = useState<{ id: string; name: string; assignedToName: string } | null>(null);
 
   useEffect(() => {
     if (!assignedTo && currentUser?.id) setAssignedTo(currentUser.id);
   }, [assignedTo, currentUser?.id]);
 
-  const groups = useMemo(() => groupedFields(state.customFields), [state.customFields]);
-  const canAddField = isAdmin || can("create_fields");
+  useEffect(() => {
+    const digits = mobile.replace(/\D/g, "");
+    const emailReady = email.trim().includes("@");
+    if (digits.length < 10 && !emailReady) {
+      setDuplicate(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      checkLeadDuplicate(mobile, email)
+        .then((match) => {
+          if (!cancelled) setDuplicate(match);
+        })
+        .catch(() => {
+          if (!cancelled) setDuplicate(null);
+        });
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [mobile, email, checkLeadDuplicate]);
+
+  const groups = useMemo(
+    () => groupedFields(state.customFields, state.inactiveFieldGroups),
+    [state.customFields, state.inactiveFieldGroups],
+  );
+  const canAddField = isAdmin;
   const catalogStates = useMemo(
     () => [...catalog.states].sort((a, b) => a.name.localeCompare(b.name)),
     [catalog.states],
@@ -107,7 +135,7 @@ export default function NewLeadPage() {
     }
     setSaving(true);
     try {
-      const lead = await addLead({
+      const created = await addLead({
         name,
         mobile,
         email,
@@ -129,19 +157,23 @@ export default function NewLeadPage() {
           required_state: values.required_state || stateName,
         },
       });
-      for (const a of queued) {
-        await addActivity({
-          leadId: lead.id,
-          type: a.type,
-          description: a.description,
-          dueAt: a.dueAt,
-          assignedTo: a.assignedTo,
-          status: a.status,
-          silent: true,
-        });
-        if (a.note) await addNote(lead.id, a.note);
+      if (created.lead) {
+        for (const a of queued) {
+          await addActivity({
+            leadId: created.lead.id,
+            type: a.type,
+            description: a.description,
+            dueAt: a.dueAt,
+            assignedTo: a.assignedTo,
+            status: a.status,
+            silent: true,
+          });
+          if (a.note) await addNote(created.lead.id, a.note);
+        }
+        router.push(`/leads/${created.lead.id}`);
+      } else {
+        router.push("/leads");
       }
-      router.push(`/leads/${lead.id}`);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Could not create lead", "err");
     } finally {
@@ -246,14 +278,21 @@ export default function NewLeadPage() {
               </Select>
             </Field>
             <Field label="Source">
-              <Select value={source} onChange={(e) => setSource(e.target.value as LeadSource)}>
-                <option>Manual</option>
-                <option>Website</option>
-                <option>Meta Ads</option>
-                <option>Google Ads</option>
+              <Select value={source} onChange={(e) => setSource(e.target.value)}>
+                {state.sources.map((item) => (
+                  <option key={item.id} value={item.name}>{item.name}</option>
+                ))}
               </Select>
             </Field>
           </div>
+          {duplicate ? (
+            <div className="mt-3 rounded-xl border border-[#e7c98a] bg-[#fff8eb] px-3 py-2 text-sm text-[#6b5428]">
+              <p className="font-medium text-[#8a5a12]">This is a duplicate lead</p>
+              <p className="mt-1">
+                {duplicate.name} is already in the CRM and assigned to {duplicate.assignedToName}. This lead will still be added and linked as a duplicate, assigned to {duplicate.assignedToName}.
+              </p>
+            </div>
+          ) : null}
 
           <div className="mt-6 grid gap-8 lg:grid-cols-2">
             {groups.map((g) => (
@@ -265,6 +304,14 @@ export default function NewLeadPage() {
                 onChange={setValue}
                 optionOverrides={optionOverrides}
                 skipKeys={["required_state", "required_city"]}
+                onReorder={isAdmin ? (visibleIds) => {
+                  const visible = new Set(visibleIds);
+                  const queue = [...visibleIds];
+                  const ids = g.fields.map((field) => (visible.has(field.id) ? queue.shift()! : field.id));
+                  reorderCustomFields(ids).catch((err) => {
+                    toast(err instanceof Error ? err.message : "Could not reorder properties", "err");
+                  });
+                } : undefined}
               />
             ))}
           </div>
@@ -318,24 +365,29 @@ export default function NewLeadPage() {
               <Input value={propOptions} onChange={(e) => setPropOptions(e.target.value)} />
             </Field>
           ) : null}
-          <Field label="Group">
-            <Select value={propGroup} onChange={(e) => setPropGroup(e.target.value)}>
-              <option>Enquiry details</option>
-              <option>Follow-up tracking</option>
-            </Select>
-          </Field>
+          <GroupField
+            fields={state.customFields}
+            inactiveGroups={state.inactiveFieldGroups}
+            value={propGroup}
+            newName={propNewGroup}
+            onValue={setPropGroup}
+            onNewName={setPropNewGroup}
+          />
           <Button
             type="button"
-            disabled={!propLabel.trim()}
+            disabled={!propLabel.trim() || !resolveGroupName(state.customFields, propGroup, propNewGroup)}
             onClick={() => {
+              const group = resolveGroupName(state.customFields, propGroup, propNewGroup);
               upsertCustomField({
                 label: propLabel,
                 type: propType,
                 options: propType === "dropdown" ? propOptions.split(",").map((s) => s.trim()).filter(Boolean) : [],
-                group: propGroup,
+                group,
               });
               setPropLabel("");
               setPropOptions("");
+              setPropNewGroup("");
+              setPropGroup(group);
               setPropOpen(false);
             }}
           >

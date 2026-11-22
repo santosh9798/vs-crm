@@ -7,7 +7,9 @@ import { useDemo, useStageMap, useUserMap } from "@/lib/demo-store";
 import { formatDate, formatDateTime, formatInr } from "@/lib/format";
 import { Badge, Button, Card, Field, Select, Textarea, cn } from "@/components/ui";
 import { FieldGroup, groupedFields } from "@/components/custom-field-input";
+import { RecordNoteDialog } from "@/components/record-note-dialog";
 import { PlannedActivities, ScheduleActivityModal } from "@/components/schedule-activity";
+import { linkedLeadGroup } from "@/lib/lead-duplicates";
 import { citiesInState, locationsInPlace, planNamesFromCatalog, useCatalog } from "@/lib/use-catalog";
 
 export default function LeadDetailPage() {
@@ -33,14 +35,18 @@ export default function LeadDetailPage() {
 
   const [note, setNote] = useState("");
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [showDuplicates, setShowDuplicates] = useState(false);
+  const [doneActivityId, setDoneActivityId] = useState<string | null>(null);
+  const [pendingStageId, setPendingStageId] = useState<string | null>(null);
+  const [savingNote, setSavingNote] = useState(false);
 
   const notes = state.notes.filter((n) => n.leadId === id);
   const activities = state.activities.filter((a) => a.leadId === id);
   const emails = state.emailJobs.filter((e) => e.leadId === id);
   const quotes = state.quotations.filter((q) => q.leadId === id);
-  const original = lead ? state.leads.find((l) => l.id === lead.duplicateOfId) : undefined;
-  const dupes = lead ? state.leads.filter((l) => l.duplicateOfId === lead.id) : [];
-  const groups = groupedFields(state.customFields);
+  const duplicateGroup = lead ? linkedLeadGroup(lead, state.leads) : [];
+  const duplicateRootId = duplicateGroup.find((item) => !item.duplicateOfId)?.id ?? duplicateGroup[0]?.id;
+  const groups = groupedFields(state.customFields, state.inactiveFieldGroups);
 
   const timeline = useMemo(() => {
     if (!lead) return [];
@@ -51,10 +57,21 @@ export default function LeadDetailPage() {
     activities.forEach((a) =>
       items.push({
         at: a.completedAt ?? a.dueAt,
-        title: `${a.type} · ${a.status}`,
-        detail: a.description,
+        title: a.status === "completed" ? `${a.type} done` : `${a.type} · ${a.status}`,
+        detail: [a.description, a.status === "completed" ? a.feedback : ""].filter(Boolean).join(" · "),
       }),
     );
+    state.stageHistory
+      .filter((change) => change.leadId === id)
+      .forEach((change) => {
+        const from = change.fromStageId ? stages[change.fromStageId]?.name : "";
+        const to = stages[change.toStageId]?.name ?? "stage";
+        items.push({
+          at: change.changedAt,
+          title: `Stage changed to ${to}`,
+          detail: [from ? `from ${from}` : "", users[change.userId]?.name, change.note].filter(Boolean).join(" · "),
+        });
+      });
     quotes.forEach((q) =>
       items.push({
         at: q.sentAt ?? q.createdAt,
@@ -64,7 +81,7 @@ export default function LeadDetailPage() {
     );
     emails.forEach((e) => items.push({ at: e.sentAt ?? e.scheduledAt, title: `Email ${e.status}`, detail: e.to }));
     return items.sort((a, b) => (a.at < b.at ? 1 : -1));
-  }, [lead, notes, activities, quotes, emails, users]);
+  }, [lead, notes, activities, quotes, emails, users, stages, state.stageHistory, id]);
 
   if (!lead) {
     return (
@@ -76,7 +93,37 @@ export default function LeadDetailPage() {
   }
 
   const stage = stages[lead.stageId];
+  const doneActivity = activities.find((activity) => activity.id === doneActivityId) ?? null;
+  const pendingStage = pendingStageId ? stages[pendingStageId] : null;
   const canReassign = isAdmin || can("reassign_leads");
+
+  const finishActivity = async (feedback: string, scheduleNext: boolean) => {
+    if (!doneActivity) return;
+    setSavingNote(true);
+    try {
+      await completeActivity(doneActivity.id, feedback);
+      setDoneActivityId(null);
+      if (scheduleNext) setScheduleOpen(true);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not mark the activity done", "err");
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  const saveStage = async (stageNote: string) => {
+    if (!pendingStage) return;
+    setSavingNote(true);
+    try {
+      await updateLead(lead.id, { stageId: pendingStage.id }, stageNote);
+      toast(`Stage set to ${pendingStage.name}`);
+      setPendingStageId(null);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not change the stage", "err");
+    } finally {
+      setSavingNote(false);
+    }
+  };
   const canQuote = isAdmin || can("send_quotations");
 
   const setCustom = (key: string, value: string | number | boolean | null) => {
@@ -104,8 +151,8 @@ export default function LeadDetailPage() {
             key={s.id}
             type="button"
             onClick={() => {
-              updateLead(lead.id, { stageId: s.id });
-              toast(`Stage set to ${s.name}`);
+              if (s.id === lead.stageId) return;
+              setPendingStageId(s.id);
             }}
             className={cn(
               "rounded-full px-3 py-1 text-sm",
@@ -120,30 +167,52 @@ export default function LeadDetailPage() {
         {lead.followupsDisabled ? <Badge color="#6b7280">Follow-ups off</Badge> : null}
       </div>
 
-      {(original || dupes.length > 0) && (
+      {duplicateGroup.length > 1 ? (
         <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm">
-          {original ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <p>
-              Duplicate of{" "}
-              <Link className="font-medium text-[var(--accent)]" href={`/leads/${original.id}`}>
-                {original.name}
-              </Link>
-              . Both records are kept.
+              {duplicateGroup.length - 1} linked duplicate{duplicateGroup.length === 2 ? "" : "s"} {duplicateGroup.length === 2 ? "shares" : "share"} this email or phone.
             </p>
-          ) : null}
-          {dupes.length > 0 ? (
-            <p>
-              Linked duplicates:{" "}
-              {dupes.map((d, i) => (
-                <span key={d.id}>
-                  {i > 0 ? ", " : ""}
-                  <Link className="font-medium text-[var(--accent)]" href={`/leads/${d.id}`}>{d.name}</Link>
-                </span>
+            <Button variant="outline" size="sm" onClick={() => setShowDuplicates((open) => !open)}>
+              {showDuplicates ? "Hide linked duplicates" : "Show linked duplicates"}
+            </Button>
+          </div>
+          {showDuplicates ? (
+            <ul className="mt-3 space-y-2">
+              {duplicateGroup.map((item) => (
+                <li
+                  key={item.id}
+                  className={cn(
+                    "rounded-xl bg-white px-3 py-2",
+                    item.id === lead.id && "ring-1 ring-amber-300",
+                  )}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    {item.id === lead.id ? (
+                      <span className="font-medium">{item.name}</span>
+                    ) : (
+                      <Link className="font-medium text-[var(--accent)]" href={`/leads/${item.id}`}>{item.name}</Link>
+                    )}
+                    <Badge color={item.id === duplicateRootId ? "#0f6e56" : "#c9852a"}>
+                      {item.id === duplicateRootId ? "Original" : "Duplicate"}
+                    </Badge>
+                    {item.id === lead.id ? <span className="text-xs text-[var(--muted)]">This lead</span> : null}
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--muted)]">
+                    {[item.email, item.mobile].filter(Boolean).join(" · ")}
+                    {" · "}
+                    {stages[item.stageId]?.name ?? "Stage"}
+                    {" · "}
+                    {users[item.assignedTo]?.name ?? "Unassigned"}
+                    {" · "}
+                    {formatDateTime(item.createdAt)}
+                  </p>
+                </li>
               ))}
-            </p>
+            </ul>
           ) : null}
         </div>
-      )}
+      ) : null}
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-4">
@@ -164,7 +233,20 @@ export default function LeadDetailPage() {
                 </Select>
               </Field>
               <Field label="Source">
-                <div className="flex h-10 items-center text-sm">{lead.source}</div>
+                <Select
+                  value={lead.source}
+                  onChange={(e) => {
+                    updateLead(lead.id, { source: e.target.value });
+                    toast("Source updated");
+                  }}
+                >
+                  {!state.sources.some((item) => item.name === lead.source) ? (
+                    <option value={lead.source}>{lead.source}</option>
+                  ) : null}
+                  {state.sources.map((item) => (
+                    <option key={item.id} value={item.name}>{item.name}</option>
+                  ))}
+                </Select>
               </Field>
             </div>
             <label className="mt-3 flex items-center gap-2 text-sm">
@@ -274,9 +356,32 @@ export default function LeadDetailPage() {
           items={activities}
           users={state.users}
           onSchedule={() => setScheduleOpen(true)}
-          onComplete={completeActivity}
+          onComplete={setDoneActivityId}
         />
       </div>
+
+      <RecordNoteDialog
+        open={Boolean(doneActivity)}
+        title="Mark done"
+        hint={doneActivity ? `${doneActivity.type} · ${doneActivity.description}` : undefined}
+        placeholder="Write feedback"
+        confirmLabel="Done"
+        extraLabel="Done & schedule next"
+        busy={savingNote}
+        onClose={() => setDoneActivityId(null)}
+        onConfirm={(feedback) => finishActivity(feedback, false)}
+        onExtra={(feedback) => finishActivity(feedback, true)}
+      />
+      <RecordNoteDialog
+        open={Boolean(pendingStage)}
+        title="Change stage"
+        hint={pendingStage && stage ? `${stage.name} → ${pendingStage.name}` : undefined}
+        placeholder="Write a note about this stage change"
+        confirmLabel="Change stage"
+        busy={savingNote}
+        onClose={() => setPendingStageId(null)}
+        onConfirm={saveStage}
+      />
 
       <ScheduleActivityModal
         open={scheduleOpen}

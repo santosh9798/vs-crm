@@ -10,10 +10,18 @@ export function toUiSource(source: PrismaLeadSource): LeadSource {
   return source;
 }
 
-export function toDbSource(source: LeadSource): PrismaLeadSource {
-  if (source === "Meta Ads") return "MetaAds";
-  if (source === "Google Ads") return "GoogleAds";
-  return source;
+export function builtinDbSource(source: string): PrismaLeadSource | null {
+  if (source === "Website") return "Website";
+  if (source === "Meta Ads" || source === "MetaAds") return "MetaAds";
+  if (source === "Google Ads" || source === "GoogleAds") return "GoogleAds";
+  if (source === "Manual") return "Manual";
+  return null;
+}
+
+export function toDbSource(source: string): PrismaLeadSource {
+  const mapped = builtinDbSource(source);
+  if (!mapped) throw new Error("Unknown source");
+  return mapped;
 }
 
 export function toUiActivity(type: ActivityType): UiActivity {

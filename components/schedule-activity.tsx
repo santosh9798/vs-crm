@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Calendar, CheckSquare, Mail, Phone, StickyNote } from "lucide-react";
 import { Button, Field, Input, Modal, Select, Textarea, cn } from "@/components/ui";
 import { formatDateTime } from "@/lib/format";
@@ -47,9 +47,20 @@ export function ScheduleActivityModal({
 }) {
   const [type, setType] = useState<ActivityType>("call");
   const [summary, setSummary] = useState("Call");
-  const [due, setDue] = useState("2026-11-07T15:00");
+  const [due, setDue] = useState("");
   const [assignedTo, setAssignedTo] = useState(defaultAssignee);
   const [note, setNote] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    const next = new Date(Date.now() + 60 * 60 * 1000);
+    const pad = (value: number) => String(value).padStart(2, "0");
+    setType("call");
+    setSummary("Call");
+    setNote("");
+    setAssignedTo(defaultAssignee);
+    setDue(`${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}T${pad(next.getHours())}:${pad(next.getMinutes())}`);
+  }, [open, defaultAssignee]);
 
   const pickType = (next: ActivityType) => {
     setType(next);
@@ -129,7 +140,7 @@ export function PlannedActivities({
   onSchedule,
   onComplete,
 }: {
-  items: Array<Pick<Activity, "id" | "type" | "description" | "dueAt" | "assignedTo" | "status">>;
+  items: Array<Pick<Activity, "id" | "type" | "description" | "dueAt" | "assignedTo" | "status"> & { feedback?: string }>;
   users: User[];
   onSchedule: () => void;
   onComplete?: (id: string) => void;
@@ -182,7 +193,8 @@ export function PlannedActivities({
           <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Done</p>
           {done.map((a) => (
             <p key={a.id} className="py-1 text-sm text-[var(--muted)]">
-              {a.description} · {formatDateTime(a.dueAt)}
+              {a.description}
+              {a.feedback ? ` · ${a.feedback}` : ""} · {formatDateTime(a.dueAt)}
             </p>
           ))}
         </div>

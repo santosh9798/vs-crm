@@ -123,7 +123,10 @@ export default function DashboardPage() {
   );
   const maxPipe = Math.max(...pipeline.map((p) => p.count), 1);
 
-  const sources = ["Website", "Meta Ads", "Google Ads", "Manual"] as const;
+  const sources = state.sources.map((item) => item.name);
+  for (const lead of leads) {
+    if (lead.source && !sources.includes(lead.source)) sources.push(lead.source);
+  }
   const sourceRows = sources.map((source) => {
     const rows = leads.filter((l) => l.source === source);
     const converted = rows.filter((l) => l.stageId === "st_converted").length;

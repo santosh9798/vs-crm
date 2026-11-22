@@ -24,6 +24,7 @@ import type {
   Quotation,
   QuotationItem,
   Stage,
+  TodoStatus,
   User,
 } from "@/lib/types";
 
@@ -43,8 +44,12 @@ type DemoContextValue = {
   logout: () => Promise<void>;
   toast: (message: string, tone?: Toast["tone"]) => void;
   dismissToast: (id: string) => void;
-  addLead: (lead: Omit<Lead, "id" | "createdAt" | "duplicateOfId">) => Promise<Lead>;
-  updateLead: (id: string, patch: Partial<Lead>) => Promise<void>;
+  addLead: (lead: Omit<Lead, "id" | "createdAt" | "duplicateOfId">) => Promise<{
+    lead: Lead | null;
+    duplicate: { id: string; name: string; assignedToName: string } | null;
+  }>;
+  checkLeadDuplicate: (mobile: string, email: string) => Promise<{ id: string; name: string; assignedToName: string } | null>;
+  updateLead: (id: string, patch: Partial<Lead>, stageNote?: string) => Promise<void>;
   addNote: (leadId: string, body: string) => Promise<void>;
   addActivity: (input: {
     leadId: string;
@@ -55,14 +60,23 @@ type DemoContextValue = {
     status?: ActivityStatus;
     silent?: boolean;
   }) => Promise<void>;
-  completeActivity: (id: string) => Promise<void>;
+  completeActivity: (id: string, note?: string) => Promise<void>;
+  addTodo: (input: { title: string; notes?: string; dueAt?: string | null; remindAt?: string | null }) => Promise<void>;
+  updateTodo: (input: { id: string; title: string; notes?: string; dueAt?: string | null; remindAt?: string | null }) => Promise<void>;
+  setTodoStatus: (id: string, status: TodoStatus) => Promise<void>;
+  deleteTodo: (id: string) => Promise<void>;
   addQuotation: (q: Omit<Quotation, "id" | "createdAt">) => Promise<Quotation & { mailError?: string }>;
   sendQuotation: (id: string, ccEmails?: string[]) => Promise<{ mailError?: string }>;
   testSmtp: () => Promise<{ to: string }>;
   checkMetaToken: () => Promise<{ id: string; name: string; expiresAt: string | null; neverExpires: boolean }>;
   markNotificationsRead: (ids?: string[]) => Promise<void>;
   upsertCustomField: (field: Partial<CustomField> & { label: string; type: FieldType }) => Promise<void>;
+  reorderCustomFields: (ids: string[]) => Promise<void>;
+  setFieldGroupActive: (name: string, isActive: boolean) => Promise<void>;
+  renameFieldGroup: (from: string, to: string) => Promise<void>;
   upsertStage: (stage: Partial<Stage> & { name: string }) => Promise<void>;
+  addSource: (name: string) => Promise<void>;
+  deleteSource: (id: string) => Promise<void>;
   reorderStage: (id: string, dir: -1 | 1) => Promise<void>;
   upsertUser: (user: Partial<User> & { name: string; email: string; password?: string }) => Promise<void>;
   setAssignmentShares: (shares: AssignmentShare[]) => Promise<void>;
@@ -78,13 +92,17 @@ const DemoContext = createContext<DemoContextValue | null>(null);
 const emptyState = (): DemoState => ({
   users: [],
   stages: [],
+  sources: [],
   leads: [],
   notes: [],
   activities: [],
+  stageHistory: [],
+  todos: [],
   quotations: [],
   emailJobs: [],
   notifications: [],
   customFields: [],
+  inactiveFieldGroups: [],
   emailTemplates: [],
   assignmentShares: [],
   incomingEvents: [],
@@ -114,6 +132,8 @@ async function parseJson(res: Response) {
     to?: string;
     id?: string;
     name?: string;
+    duplicate?: { id: string; name: string; assignedToName: string } | null;
+    match?: { id: string; name: string; assignedToName: string } | null;
     expiresAt?: string | null;
     neverExpires?: boolean;
   };
@@ -155,7 +175,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     refresh().finally(() => setReady(true));
-    // initial load only
+    const timer = setInterval(() => {
+      refresh().catch(() => {});
+    }, 60_000);
+    return () => clearInterval(timer);
+    // Load once, then refresh so task reminders can reach the notification bell.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -176,6 +200,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         to?: string;
         id?: string;
         name?: string;
+        duplicate?: { id: string; name: string; assignedToName: string } | null;
+        match?: { id: string; name: string; assignedToName: string } | null;
         expiresAt?: string | null;
         neverExpires?: boolean;
       };
@@ -228,17 +254,25 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const addLead: DemoContextValue["addLead"] = useCallback(
     async (lead) => {
       const data = await act("lead.create", lead as unknown as Record<string, unknown>);
-      const created = (data.state as AppState | undefined)?.leads.find((l) => l.id === data.leadId);
-      if (!created) throw new Error("Lead was created but could not be loaded");
-      toast("Lead created");
-      return created;
+      const created = (data.state as AppState | undefined)?.leads.find((l) => l.id === data.leadId) ?? null;
+      const duplicate = data.duplicate ?? null;
+      toast(duplicate ? `Duplicate lead added. Assigned to ${duplicate.assignedToName}` : "Lead created");
+      return { lead: created, duplicate };
     },
     [act, toast],
   );
 
+  const checkLeadDuplicate: DemoContextValue["checkLeadDuplicate"] = useCallback(
+    async (mobile, email) => {
+      const data = await act("lead.duplicateCheck", { mobile, email });
+      return data.match ?? null;
+    },
+    [act],
+  );
+
   const updateLead = useCallback(
-    async (id: string, patch: Partial<Lead>) => {
-      await act("lead.update", { id, patch });
+    async (id: string, patch: Partial<Lead>, stageNote?: string) => {
+      await act("lead.update", { id, patch, stageNote: stageNote ?? "" });
     },
     [act],
   );
@@ -261,9 +295,41 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   );
 
   const completeActivity = useCallback(
-    async (id: string) => {
-      await act("activity.complete", { id });
+    async (id: string, note?: string) => {
+      await act("activity.complete", { id, note: note ?? "" });
       toast("Marked complete");
+    },
+    [act, toast],
+  );
+
+  const addTodo: DemoContextValue["addTodo"] = useCallback(
+    async (input) => {
+      await act("todo.create", input);
+      toast("Task added");
+    },
+    [act, toast],
+  );
+
+  const updateTodo: DemoContextValue["updateTodo"] = useCallback(
+    async (input) => {
+      await act("todo.update", input);
+      toast("Task updated");
+    },
+    [act, toast],
+  );
+
+  const setTodoStatus = useCallback(
+    async (id: string, status: TodoStatus) => {
+      await act("todo.complete", { id, status });
+      toast(status === "done" ? "Task completed" : "Task reopened");
+    },
+    [act, toast],
+  );
+
+  const deleteTodo = useCallback(
+    async (id: string) => {
+      await act("todo.delete", { id });
+      toast("Task deleted");
     },
     [act, toast],
   );
@@ -324,10 +390,49 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [act, toast],
   );
 
+  const reorderCustomFields = useCallback(
+    async (ids: string[]) => {
+      await act("field.reorder", { ids });
+    },
+    [act],
+  );
+
+  const setFieldGroupActive = useCallback(
+    async (name: string, isActive: boolean) => {
+      await act("fieldGroup.setActive", { name, isActive });
+      toast(isActive ? `${name} reactivated` : `${name} hidden from lead forms`);
+    },
+    [act, toast],
+  );
+
+  const renameFieldGroup = useCallback(
+    async (from: string, to: string) => {
+      await act("fieldGroup.rename", { from, to });
+      toast("Group renamed");
+    },
+    [act, toast],
+  );
+
   const upsertStage: DemoContextValue["upsertStage"] = useCallback(
     async (stage) => {
       await act("stage.upsert", stage as unknown as Record<string, unknown>);
       toast(stage.id ? "Stage updated" : "Stage created");
+    },
+    [act, toast],
+  );
+
+  const addSource = useCallback(
+    async (name: string) => {
+      await act("source.create", { name });
+      toast("Source added");
+    },
+    [act, toast],
+  );
+
+  const deleteSource = useCallback(
+    async (id: string) => {
+      await act("source.delete", { id });
+      toast("Source removed");
     },
     [act, toast],
   );
@@ -414,17 +519,27 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     toast,
     dismissToast,
     addLead,
+    checkLeadDuplicate,
     updateLead,
     addNote,
     addActivity,
     completeActivity,
+    addTodo,
+    updateTodo,
+    setTodoStatus,
+    deleteTodo,
     addQuotation,
     sendQuotation,
     testSmtp,
     checkMetaToken,
     markNotificationsRead,
     upsertCustomField,
+    reorderCustomFields,
+    setFieldGroupActive,
+    renameFieldGroup,
     upsertStage,
+    addSource,
+    deleteSource,
     reorderStage,
     upsertUser,
     setAssignmentShares,

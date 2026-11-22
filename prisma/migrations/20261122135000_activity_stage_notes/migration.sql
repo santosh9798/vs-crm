@@ -1,0 +1,3 @@
+ALTER TABLE "Activity" ADD COLUMN "feedback" TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE "StageHistory" ADD COLUMN "note" TEXT NOT NULL DEFAULT '';

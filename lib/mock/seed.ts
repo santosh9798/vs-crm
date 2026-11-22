@@ -99,13 +99,14 @@ export const stages: Stage[] = [
   { id: "st_lost", name: "Lost", position: 7, isActive: true, kind: "lost", color: "#6B7280" },
 ];
 
-function cf(field: Omit<CustomField, "createdBy" | "isActive" | "required" | "options" | "defaultValue"> & Partial<CustomField>): CustomField {
+function cf(field: Omit<CustomField, "createdBy" | "isActive" | "required" | "options" | "defaultValue" | "position"> & Partial<CustomField>): CustomField {
   return {
     options: [],
     required: false,
     isActive: true,
     createdBy: ADMIN_ID,
     defaultValue: "",
+    position: 0,
     ...field,
   };
 }
@@ -369,6 +370,7 @@ function activitiesForOwner(ownerId: string, completed: number, pending: number,
       assignedTo: ownerId,
       status: "completed",
       completedAt: `2026-10-${String(Math.min(day, 31)).padStart(2, "0")}T16:00:00+05:30`,
+      feedback: "",
     });
   }
   for (let i = 0; i < pending; i++) {
@@ -383,6 +385,7 @@ function activitiesForOwner(ownerId: string, completed: number, pending: number,
       assignedTo: ownerId,
       status: "pending",
       completedAt: null,
+      feedback: "",
     });
   }
   return items;

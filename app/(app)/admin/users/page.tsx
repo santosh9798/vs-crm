@@ -10,7 +10,6 @@ const TOGGLES: { key: keyof Permissions; label: string }[] = [
   { key: "view_all_leads", label: "View all leads" },
   { key: "reassign_leads", label: "Reassign leads" },
   { key: "export", label: "Export" },
-  { key: "create_fields", label: "Create custom fields" },
   { key: "send_quotations", label: "Send quotations" },
 ];
 
@@ -31,7 +30,7 @@ export default function UsersPage() {
     <AdminGate>
       <PageHeader
         title="Users"
-        subtitle="Two roles: Admin and Salesperson. New salespeople start with all five toggles off. Deactivating a user returns open leads to Admin."
+        subtitle="Two roles: Admin and Salesperson. New salespeople start with all four toggles off. Deactivating a user returns open leads to Admin."
         actions={<Button onClick={() => setOpen(true)}>Add salesperson</Button>}
       />
       <div className="space-y-3">

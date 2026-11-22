@@ -8,7 +8,9 @@ import {
   FileText,
   GitBranch,
   Layers,
+  Tags,
   LayoutDashboard,
+  ListTodo,
   LogOut,
   Mail,
   Plug,
@@ -27,12 +29,14 @@ const MAIN = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/leads", label: "Leads", icon: Users },
   { href: "/activities", label: "Activities", icon: SquareCheckBig },
+  { href: "/tasks", label: "Tasks", icon: ListTodo },
   { href: "/quotations", label: "Quotations", icon: FileText },
 ];
 
 const ADMIN = [
   { href: "/admin/custom-fields", label: "Custom fields", icon: SlidersHorizontal },
   { href: "/admin/stages", label: "Stages", icon: Layers },
+  { href: "/admin/sources", label: "Sources", icon: Tags },
   { href: "/admin/assignment", label: "Assignment", icon: GitBranch },
   { href: "/admin/email-templates", label: "Email templates", icon: Mail },
   { href: "/admin/integrations", label: "Integrations", icon: Plug },

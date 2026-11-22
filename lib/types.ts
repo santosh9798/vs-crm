@@ -34,6 +34,13 @@ export type Stage = {
 
 export type LeadSource = "Website" | "Meta Ads" | "Google Ads" | "Manual";
 
+export type SourceOption = {
+  id: string;
+  name: string;
+  builtIn: boolean;
+  position: number;
+};
+
 export type Lead = {
   id: string;
   name: string;
@@ -41,7 +48,7 @@ export type Lead = {
   email: string;
   state: string;
   city: string;
-  source: LeadSource;
+  source: string;
   stageId: string;
   assignedTo: string;
   createdBy: string;
@@ -72,6 +79,21 @@ export type Note = {
 export type ActivityType = "call" | "meeting" | "follow-up" | "email" | "task";
 export type ActivityStatus = "pending" | "completed";
 
+export type TodoStatus = "open" | "done";
+
+export type Todo = {
+  id: string;
+  title: string;
+  notes: string;
+  ownerId: string;
+  status: TodoStatus;
+  dueAt: string | null;
+  remindAt: string | null;
+  remindedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+};
+
 export type Activity = {
   id: string;
   leadId: string;
@@ -81,6 +103,17 @@ export type Activity = {
   assignedTo: string;
   status: ActivityStatus;
   completedAt: string | null;
+  feedback: string;
+};
+
+export type StageChange = {
+  id: string;
+  leadId: string;
+  fromStageId: string | null;
+  toStageId: string;
+  userId: string;
+  note: string;
+  changedAt: string;
 };
 
 export type EmailJobStatus = "scheduled" | "sent" | "failed" | "cancelled";
@@ -148,7 +181,8 @@ export type NotificationType =
   | "quotation_sent"
   | "quotation_failed"
   | "integration_failure"
-  | "reassignment";
+  | "reassignment"
+  | "task_reminder";
 
 export type AppNotification = {
   id: string;
@@ -182,6 +216,7 @@ export type CustomField = {
   createdBy: string;
   group: string;
   defaultValue: string;
+  position: number;
 };
 
 export type EmailTemplate = {

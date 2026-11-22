@@ -2,8 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { bumpAssignmentCount, pickAssignee } from "@/lib/assignment";
 import { normalizeEmail, normalizeMobile } from "@/lib/phone";
-import { toDbSource } from "@/lib/map";
-import type { LeadSource } from "@/lib/types";
+import { builtinDbSource, toUiSource } from "@/lib/map";
 
 export type WebsitePayload = {
   submission_id?: string;
@@ -53,6 +52,27 @@ function treatAsNew(original: { stage: { kind: string }; assignedTo: { isActive:
   return !original.assignedTo.isActive || original.stage.kind === "converted" || original.stage.kind === "lost";
 }
 
+export type DuplicateMatch = {
+  id: string;
+  name: string;
+  assignedToId: string;
+  assignedToName: string;
+};
+
+export async function lookupManualDuplicate(mobile: string, email: string): Promise<DuplicateMatch | null> {
+  const mobileNormalized = normalizeMobile(mobile);
+  const emailLower = normalizeEmail(email);
+  if (!mobileNormalized && !emailLower) return null;
+  const original = await prisma.$transaction((tx) => findDuplicate(mobileNormalized, emailLower, tx));
+  if (!original || treatAsNew(original)) return null;
+  return {
+    id: original.id,
+    name: original.name,
+    assignedToId: original.assignedToId,
+    assignedToName: original.assignedTo.name,
+  };
+}
+
 export async function processWebsiteEvent(eventId: string) {
   const event = await prisma.incomingEvent.findUnique({ where: { id: eventId } });
   if (!event) throw new Error("Event not found");
@@ -92,7 +112,7 @@ export async function processWebsiteEvent(eventId: string) {
           emailLower,
           state: String(body.state ?? "").trim(),
           city: String(body.city ?? "").trim(),
-          source: event.source,
+          source: toUiSource(event.source),
           stageId: "st_new",
           assignedToId,
           createdById: admin.id,
@@ -202,7 +222,7 @@ export async function createManualLead(input: {
   email: string;
   state: string;
   city: string;
-  source: LeadSource;
+  source: string;
   stageId: string;
   assignedTo: string;
   createdBy: string;
@@ -225,7 +245,7 @@ export async function createManualLead(input: {
         emailLower,
         state: input.state,
         city: input.city,
-        source: toDbSource(input.source),
+        source: input.source,
         stageId: input.stageId,
         assignedToId,
         createdById: input.createdBy,
@@ -252,7 +272,8 @@ export async function createManualLead(input: {
     await tx.stageHistory.create({
       data: { leadId: lead.id, toStageId: input.stageId, userId: input.createdBy },
     });
-    if (!isDupe) await bumpAssignmentCount(assignedToId, toDbSource(input.source), tx);
+    const counted = builtinDbSource(input.source);
+    if (!isDupe && counted) await bumpAssignmentCount(assignedToId, counted, tx);
     await tx.notification.create({
       data: {
         userId: assignedToId,
@@ -261,6 +282,16 @@ export async function createManualLead(input: {
         message: isDupe ? `Duplicate lead detected for ${lead.name}` : `New lead assigned: ${lead.name}`,
       },
     });
-    return lead;
+    return {
+      lead,
+      duplicate: isDupe
+        ? {
+            id: original.id,
+            name: original.name,
+            assignedToId: original.assignedToId,
+            assignedToName: original.assignedTo.name,
+          }
+        : null,
+    };
   });
 }

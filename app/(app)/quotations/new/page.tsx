@@ -46,6 +46,8 @@ function Wizard() {
   );
   const [catalogError, setCatalogError] = useState("");
   const [saving, setSaving] = useState<"draft" | "sent" | null>(null);
+  const [emailQuery, setEmailQuery] = useState("");
+  const [emailOpen, setEmailOpen] = useState(false);
 
   useEffect(() => {
     const url = state.settings.catalogApiUrl.trim();
@@ -78,6 +80,16 @@ function Wizard() {
   }, [state.settings.catalogApiUrl, state.settings.catalogApiKey]);
 
   const lead = visibleLeads.find((l) => l.id === leadId) ?? state.leads.find((l) => l.id === leadId);
+  const emailMatches = useMemo(() => {
+    const query = emailQuery.trim().toLowerCase();
+    return visibleLeads
+      .filter((item) => item.email.trim())
+      .filter((item) => {
+        if (!query || query === (lead?.email ?? "").trim().toLowerCase()) return true;
+        return item.email.toLowerCase().includes(query) || item.name.toLowerCase().includes(query);
+      })
+      .sort((a, b) => a.email.localeCompare(b.email));
+  }, [visibleLeads, emailQuery, lead?.email]);
 
   useEffect(() => {
     if (catalogStatus === "loading" || catalog.states.length === 0) return;
@@ -142,7 +154,11 @@ function Wizard() {
   };
 
   const toggleCity = (id: string) => {
-    setCityIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+    const removing = cityIds.includes(id);
+    setCityIds((ids) => (removing ? ids.filter((x) => x !== id) : [...ids, id]));
+    if (!removing) return;
+    const spaceDrop = new Set(catalog.spaces.filter((space) => space.cityId === id).map((space) => space.id));
+    setSpaceIds((ids) => ids.filter((spaceId) => !spaceDrop.has(spaceId)));
   };
 
   const toggleSpace = (id: string) => {
@@ -275,12 +291,50 @@ function Wizard() {
 
       <div className="grid items-start gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
         <Card className="print:hidden">
-          <Field label="Lead">
-            <Select value={leadId} onChange={(e) => setLeadId(e.target.value)}>
-              {visibleLeads.map((l) => (
-                <option key={l.id} value={l.id}>{l.name}</option>
-              ))}
-            </Select>
+          <Field label="Email">
+            <div className="relative">
+              <Input
+                value={emailOpen ? emailQuery : lead?.email ?? ""}
+                onChange={(e) => {
+                  setEmailQuery(e.target.value);
+                  setEmailOpen(true);
+                }}
+                onFocus={() => {
+                  setEmailQuery(lead?.email ?? "");
+                  setEmailOpen(true);
+                }}
+                onBlur={() => window.setTimeout(() => setEmailOpen(false), 120)}
+                placeholder="Search email"
+                autoComplete="off"
+              />
+              {emailOpen ? (
+                <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-[var(--line)] bg-white shadow-lg">
+                  {emailMatches.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                        setLeadId(item.id);
+                        setEmailQuery(item.email);
+                        setEmailOpen(false);
+                      }}
+                      className={cn(
+                        "block w-full px-3 py-2 text-left hover:bg-[var(--canvas)]",
+                        item.id === leadId && "bg-[var(--accent-soft)]",
+                      )}
+                    >
+                      <span className="block text-sm">{item.email}</span>
+                      <span className="block text-xs text-[var(--muted)]">{item.name}</span>
+                    </button>
+                  ))}
+                  {emailMatches.length === 0 ? (
+                    <p className="px-3 py-2 text-sm text-[var(--muted)]">No matching email.</p>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            {lead && !emailOpen ? <p className="mt-1 text-xs text-[var(--muted)]">{lead.name}</p> : null}
           </Field>
           <div className="mt-3">
             <p className="mb-1.5 text-xs font-medium text-[var(--muted)]">

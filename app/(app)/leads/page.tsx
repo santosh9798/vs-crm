@@ -15,9 +15,7 @@ import {
 } from "@/lib/lead-columns";
 import { ColumnPicker } from "@/components/column-picker";
 import { Badge, Button, Card, Field, Input, PageHeader, Select, cn } from "@/components/ui";
-import type { CustomField, Lead, LeadSource, Stage } from "@/lib/types";
-
-const SOURCES: LeadSource[] = ["Website", "Meta Ads", "Google Ads", "Manual"];
+import type { CustomField, Lead, Stage } from "@/lib/types";
 
 function LeadsInner() {
   const params = useSearchParams();
@@ -159,7 +157,7 @@ function LeadsInner() {
         <Field label="Source">
           <Select value={source} onChange={(e) => { setSource(e.target.value); setPage(1); }}>
             <option value="">All</option>
-            {SOURCES.map((s) => <option key={s}>{s}</option>)}
+            {state.sources.map((s) => <option key={s.id}>{s.name}</option>)}
           </Select>
         </Field>
         <Field label="Stage">
