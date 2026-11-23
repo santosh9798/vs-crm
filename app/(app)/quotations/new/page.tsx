@@ -1,13 +1,13 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { loadCatalog, MOCK_CATALOG, voPlanLabel, voPrice, type ResolvedCatalog, type VoPlanKind } from "@/lib/catalog";
 import { QuotationCcField } from "@/components/quotation-cc";
 import { quotationPlainText } from "@/components/quotation-document";
 import { QuotationLetterEditor } from "@/components/quotation-letter-editor";
 import { useDemo } from "@/lib/demo-store";
-import { formatInrNumber, withGst } from "@/lib/format";
+import { formatInr, withGst } from "@/lib/format";
 import { appliedDiscount, linePayable } from "@/lib/quotation-discount";
 import { Button, Card, Field, Input, PageHeader, Select, cn } from "@/components/ui";
 import type { CatalogSpace, QuotationItem } from "@/lib/types";
@@ -17,6 +17,64 @@ const PLAN_KINDS: { id: VoPlanKind; label: string }[] = [
   { id: "br", label: "Business Registration" },
   { id: "ma", label: "Mailing Address" },
 ];
+
+function chipClass(on: boolean) {
+  return cn(
+    "rounded-full border px-2.5 py-1 text-xs transition",
+    on
+      ? "border-transparent bg-[var(--accent)] text-white"
+      : "border-[var(--line)] bg-white text-[var(--ink)] hover:border-[#c5d0cb]",
+  );
+}
+
+function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <Card className="print:hidden">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
+        {hint ? <p className="text-xs text-[var(--muted)]">{hint}</p> : null}
+      </div>
+      {children}
+    </Card>
+  );
+}
+
+function DiscountField({
+  label,
+  meta,
+  capped,
+  value,
+  payable,
+  onChange,
+}: {
+  label: string;
+  meta: string;
+  capped: boolean;
+  value: string;
+  payable: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] items-center gap-3 border-t border-[var(--line)] px-3 py-2.5 first:border-t-0">
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium">{label}</p>
+        <p className="truncate text-xs text-[var(--muted)]">{meta}</p>
+        {capped ? <p className="text-xs text-[#8a5a12]">Discount is limited to the price.</p> : null}
+      </div>
+      <div className="text-right">
+        <Input
+          inputMode="numeric"
+          placeholder="0"
+          aria-label={`Discount for ${label}`}
+          className="h-8 text-right"
+          value={value}
+          onChange={(event) => onChange(event.target.value.replace(/[^\d]/g, ""))}
+        />
+        <p className="mt-1 text-[11px] text-[var(--muted)]">{payable}</p>
+      </div>
+    </div>
+  );
+}
 
 function pricedSpace(space: CatalogSpace, kind: VoPlanKind): CatalogSpace {
   const price = voPrice(space, kind);
@@ -311,176 +369,201 @@ function Wizard() {
         }
       />
 
-      <div className="grid items-start gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
-        <Card className="print:hidden">
-          <Field label="Email">
-            <div className="relative">
-              <Input
-                value={emailOpen ? emailQuery : lead?.email ?? ""}
-                onChange={(e) => {
-                  setEmailQuery(e.target.value);
-                  setEmailOpen(true);
-                }}
-                onFocus={() => {
-                  setEmailQuery(lead?.email ?? "");
-                  setEmailOpen(true);
-                }}
-                onBlur={() => window.setTimeout(() => setEmailOpen(false), 120)}
-                placeholder="Search email"
-                autoComplete="off"
+      <div className="mb-4 flex flex-wrap items-center gap-2 text-sm print:hidden">
+        <span className="rounded-full border border-[var(--line)] bg-white px-3 py-1">{lead?.name ?? "No lead selected"}</span>
+        <span className="rounded-full border border-[var(--line)] bg-white px-3 py-1">{voPlanLabel(planKind)}</span>
+        <span className="rounded-full border border-[var(--line)] bg-white px-3 py-1">
+          {selectedSpaces.length} location{selectedSpaces.length === 1 ? "" : "s"}
+        </span>
+        <span className="rounded-full border border-[var(--line)] bg-white px-3 py-1 font-medium">
+          {showTotals ? `${formatInr(quoteTotal)} payable` : "Totals hidden"}
+        </span>
+      </div>
+
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(340px,440px)_minmax(0,1fr)]">
+        <div className="space-y-4">
+          <Section title="Recipient" hint={lead ? lead.name : "Search by email"}>
+            <Field label="Email">
+              <div className="relative">
+                <Input
+                  value={emailOpen ? emailQuery : lead?.email ?? ""}
+                  onChange={(e) => {
+                    setEmailQuery(e.target.value);
+                    setEmailOpen(true);
+                  }}
+                  onFocus={() => {
+                    setEmailQuery(lead?.email ?? "");
+                    setEmailOpen(true);
+                  }}
+                  onBlur={() => window.setTimeout(() => setEmailOpen(false), 120)}
+                  placeholder="Search email"
+                  autoComplete="off"
+                />
+                {emailOpen ? (
+                  <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-[var(--line)] bg-white shadow-lg">
+                    {emailMatches.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                          setLeadId(item.id);
+                          setEmailQuery(item.email);
+                          setEmailOpen(false);
+                        }}
+                        className={cn(
+                          "block w-full px-3 py-2 text-left hover:bg-[var(--canvas)]",
+                          item.id === leadId && "bg-[var(--accent-soft)]",
+                        )}
+                      >
+                        <span className="block text-sm">{item.email}</span>
+                        <span className="block text-xs text-[var(--muted)]">{item.name}</span>
+                      </button>
+                    ))}
+                    {emailMatches.length === 0 ? (
+                      <p className="px-3 py-2 text-sm text-[var(--muted)]">No matching email.</p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            </Field>
+            <div className="mt-4 border-t border-[var(--line)] pt-4">
+              <QuotationCcField
+                users={state.users}
+                emails={ccEmails}
+                onChange={setCcEmails}
+                exclude={[lead?.email ?? ""]}
               />
-              {emailOpen ? (
-                <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-[var(--line)] bg-white shadow-lg">
-                  {emailMatches.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onMouseDown={(event) => {
-                        event.preventDefault();
-                        setLeadId(item.id);
-                        setEmailQuery(item.email);
-                        setEmailOpen(false);
-                      }}
-                      className={cn(
-                        "block w-full px-3 py-2 text-left hover:bg-[var(--canvas)]",
-                        item.id === leadId && "bg-[var(--accent-soft)]",
-                      )}
-                    >
-                      <span className="block text-sm">{item.email}</span>
-                      <span className="block text-xs text-[var(--muted)]">{item.name}</span>
-                    </button>
-                  ))}
-                  {emailMatches.length === 0 ? (
-                    <p className="px-3 py-2 text-sm text-[var(--muted)]">No matching email.</p>
-                  ) : null}
-                </div>
-              ) : null}
             </div>
-            {lead && !emailOpen ? <p className="mt-1 text-xs text-[var(--muted)]">{lead.name}</p> : null}
-          </Field>
-          <div className="mt-3">
-            <p className="mb-1.5 text-xs font-medium text-[var(--muted)]">
-              States · {stateIds.length} selected
-            </p>
-            <Input
-              value={stateQuery}
-              onChange={(e) => setStateQuery(e.target.value)}
-              placeholder="Search states"
-              disabled={catalogStatus === "loading"}
-              className="mb-2 h-8"
-            />
-            <div className="flex max-h-28 flex-wrap gap-1.5 overflow-auto">
-              {visibleStates.map((s) => {
-                const on = stateIds.includes(s.id);
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    disabled={catalogStatus === "loading"}
-                    onClick={() => toggleState(s.id)}
-                    className={cn(
-                      "rounded-full px-2.5 py-1 text-xs",
-                      on ? "bg-[var(--accent)] text-white" : "bg-[var(--canvas)] text-[var(--ink)]",
-                    )}
-                  >
-                    {s.name}
-                  </button>
-                );
-              })}
-              {visibleStates.length === 0 ? <p className="text-xs text-[var(--muted)]">No matching states.</p> : null}
-            </div>
-          </div>
-          <div className="mt-3">
+          </Section>
+
+          <Section title="Coverage" hint={stateIds.length ? `${stateIds.length} selected` : "Choose one or more states"}>
             <Field label="Plan">
               <Select value={planKind} onChange={(e) => setPlanKind(e.target.value as VoPlanKind)}>
                 {PLAN_KINDS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
               </Select>
             </Field>
-          </div>
-
-          {stateIds.length > 0 ? (
-            <div className="mt-4 space-y-3">
-              <p className="text-xs font-medium text-[var(--muted)]">Cities (optional filter)</p>
-              {stateIds.map((id) => {
-                const stateCities = cities.filter((c) => c.stateId === id);
-                if (stateCities.length === 0) return null;
-                const stateLabel = catalog.states.find((s) => s.id === id)?.name ?? id;
-                return (
-                  <div key={id}>
-                    {stateIds.length > 1 ? (
-                      <p className="mb-1 text-[11px] font-medium text-[var(--muted)]">{stateLabel}</p>
-                    ) : null}
-                    <div className="flex flex-wrap gap-1.5">
-                      {stateCities.map((c) => {
-                        const on = cityIds.includes(c.id);
-                        return (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onClick={() => toggleCity(c.id)}
-                            className={cn(
-                              "rounded-full px-2.5 py-1 text-xs",
-                              on ? "bg-[var(--accent)] text-white" : "bg-[var(--canvas)] text-[var(--ink)]",
-                            )}
-                          >
-                            {c.name}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : null}
-
-          {stateIds.length > 0 ? (
             <div className="mt-4">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <p className="text-xs font-medium text-[var(--muted)]">
-                  Locations · {spaceIds.length} selected
-                </p>
-                <div className="flex gap-2 text-xs">
-                  <button type="button" className="text-[var(--accent)]" onClick={selectVisible}>Select all shown</button>
-                  <button type="button" className="text-[var(--muted)]" onClick={clearSpaces}>Clear</button>
-                </div>
-              </div>
-              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search location" className="mb-2 h-8" />
-              <div className="max-h-[360px] space-y-1 overflow-auto pr-1">
-                {visibleSpaces.map((s) => {
-                  const on = spaceIds.includes(s.id);
+              <p className="mb-1.5 text-xs font-medium text-[var(--muted)]">States</p>
+              <Input
+                value={stateQuery}
+                onChange={(e) => setStateQuery(e.target.value)}
+                placeholder="Search states"
+                disabled={catalogStatus === "loading"}
+                className="mb-2 h-8"
+              />
+              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-auto">
+                {visibleStates.map((s) => {
+                  const on = stateIds.includes(s.id);
                   return (
-                    <label key={s.id} className={cn("flex cursor-pointer items-start gap-2 rounded-xl px-2 py-1.5 text-sm hover:bg-[var(--canvas)]", on && "bg-[var(--accent-soft)]")}>
-                      <input type="checkbox" className="mt-1" checked={on} onChange={() => toggleSpace(s.id)} />
-                      <span className="flex-1">
-                        <span className="block font-medium">{s.location || s.name}</span>
-                        <span className="text-xs text-[var(--muted)]">
-                          {[s.city, stateIds.length > 1 ? s.state : ""].filter(Boolean).join(" · ")}
-                        </span>
-                      </span>
-                      <span className="text-right text-xs">
-                        <span className="block">{formatInrNumber(s.plans[0].price)}</span>
-                        <span className="text-[var(--muted)]">{formatInrNumber(withGst(s.plans[0].price))} incl. GST</span>
-                      </span>
-                    </label>
+                    <button
+                      key={s.id}
+                      type="button"
+                      disabled={catalogStatus === "loading"}
+                      onClick={() => toggleState(s.id)}
+                      className={chipClass(on)}
+                    >
+                      {s.name}
+                    </button>
                   );
                 })}
-                {visibleSpaces.length === 0 ? <p className="px-2 py-6 text-center text-sm text-[var(--muted)]">No locations in this filter.</p> : null}
+                {visibleStates.length === 0 ? <p className="text-xs text-[var(--muted)]">No matching states.</p> : null}
               </div>
             </div>
-          ) : null}
+            {stateIds.length > 0 ? (
+              <div className="mt-4 space-y-3 border-t border-[var(--line)] pt-4">
+                <p className="text-xs font-medium text-[var(--muted)]">Cities · optional. Leaving them clear shows every city in the selected states.</p>
+                {stateIds.map((id) => {
+                  const stateCities = cities.filter((c) => c.stateId === id);
+                  if (stateCities.length === 0) return null;
+                  const stateLabel = catalog.states.find((s) => s.id === id)?.name ?? id;
+                  return (
+                    <div key={id}>
+                      {stateIds.length > 1 ? (
+                        <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-[var(--muted)]">{stateLabel}</p>
+                      ) : null}
+                      <div className="flex flex-wrap gap-1.5">
+                        {stateCities.map((c) => {
+                          const on = cityIds.includes(c.id);
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => toggleCity(c.id)}
+                              className={chipClass(on)}
+                            >
+                              {c.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </Section>
 
-          <div className="mt-4">
-            <QuotationCcField
-              users={state.users}
-              emails={ccEmails}
-              onChange={setCcEmails}
-              exclude={[lead?.email ?? ""]}
-            />
-          </div>
+          <Section
+            title="Listings"
+            hint={stateIds.length ? `${spaceIds.length} on this quote` : "Select a state first"}
+          >
+            {stateIds.length === 0 ? (
+              <p className="text-sm text-[var(--muted)]">Locations appear here after you select a state.</p>
+            ) : (
+              <>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search location" className="h-8" />
+                </div>
+                <div className="mb-2 flex justify-end gap-3 text-xs">
+                  <button type="button" className="font-medium text-[var(--accent)]" onClick={selectVisible}>Select all shown</button>
+                  <button type="button" className="text-[var(--muted)]" onClick={clearSpaces} disabled={spaceIds.length === 0}>Clear</button>
+                </div>
+                <div className="max-h-[380px] overflow-auto rounded-xl border border-[var(--line)]">
+                  {visibleSpaces.map((s) => {
+                    const on = spaceIds.includes(s.id);
+                    return (
+                      <label
+                        key={s.id}
+                        className={cn(
+                          "grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 border-b border-[var(--line)] px-3 py-2.5 text-sm last:border-b-0",
+                          on ? "bg-[var(--accent-soft)]" : "hover:bg-[var(--canvas)]",
+                        )}
+                      >
+                        <input type="checkbox" className="mt-1" checked={on} onChange={() => toggleSpace(s.id)} />
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium">{s.location || s.name}</span>
+                          <span className="block truncate text-xs text-[var(--muted)]">
+                            {[s.city, stateIds.length > 1 ? s.state : ""].filter(Boolean).join(" · ")}
+                          </span>
+                        </span>
+                        <span className="text-right text-xs tabular-nums">
+                          <span className="block">{formatInr(s.plans[0].price)}</span>
+                          <span className="text-[var(--muted)]">{formatInr(withGst(s.plans[0].price))} incl. GST</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                  {visibleSpaces.length === 0 ? <p className="px-3 py-8 text-center text-sm text-[var(--muted)]">No locations in this filter.</p> : null}
+                </div>
+              </>
+            )}
+          </Section>
 
-          <div className="mt-4">
+          <Section title="Pricing" hint="CA fees, discounts, and the bill total">
             <label className="flex cursor-pointer items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={showTotals}
+                onChange={() => setShowTotals((on) => !on)}
+              />
+              <span>
+                Show subtotal
+                <span className="block text-xs text-[var(--muted)]">Untick to hide the subtotals and the total payable. Tick again to show them.</span>
+              </span>
+            </label>
+            <label className="mt-3 flex cursor-pointer items-start gap-2 border-t border-[var(--line)] pt-3 text-sm">
               <input
                 type="checkbox"
                 className="mt-1"
@@ -488,14 +571,14 @@ function Wizard() {
                 onChange={() => setIncludeCa((on) => !on)}
               />
               <span>
-                Include Optional CA services
+                Include optional CA services
                 <span className="block text-xs text-[var(--muted)]">Untick to hide this block from the quotation.</span>
               </span>
             </label>
             {includeCa ? (
-              <div className="mt-2 ml-6">
+              <div className="mt-2 ml-6 space-y-1">
                 {state.quotationCopy.caServices.map((s) => (
-                  <label key={s.id} className="mb-1 flex cursor-pointer items-start gap-2 text-sm">
+                  <label key={s.id} className="flex cursor-pointer items-start gap-2 text-sm">
                     <input
                       type="checkbox"
                       className="mt-1"
@@ -504,109 +587,83 @@ function Wizard() {
                     />
                     <span>
                       {s.name}
-                      <span className="block text-xs text-[var(--muted)]">{formatInrNumber(s.price)} · {formatInrNumber(withGst(s.price))} incl. GST</span>
+                      <span className="block text-xs text-[var(--muted)]">{formatInr(s.price)} · {formatInr(withGst(s.price))} incl. GST</span>
                     </span>
                   </label>
                 ))}
-                <p className="mt-1 text-xs text-[var(--muted)]">Leave them unticked to show every CA option, or tick only the ones this quote should offer.</p>
+                <p className="pt-1 text-xs text-[var(--muted)]">Leave them unticked to show every CA option, or tick only the ones this quote should offer.</p>
               </div>
             ) : null}
-          </div>
 
-          <label className="mt-4 flex cursor-pointer items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="mt-1"
-              checked={showTotals}
-              onChange={() => setShowTotals((on) => !on)}
-            />
-            <span>
-              Show subtotal
-              <span className="block text-xs text-[var(--muted)]">Untick to hide the subtotals and the total payable. Tick again to show them.</span>
-            </span>
-          </label>
-
-          {selectedSpaces.length > 0 || offeredCa.length > 0 ? (
-            <div className="mt-4">
-              <p className="text-xs font-medium text-[var(--muted)]">Discount</p>
+            <div className="mt-4 border-t border-[var(--line)] pt-4">
+              <p className="text-sm font-medium">Discount</p>
               <p className="mt-1 text-xs text-[var(--muted)]">
                 A fixed amount off one listing or one CA fee, for the plan selected above. GST is added after the discount.
               </p>
-              <div className="mt-2 space-y-2">
-                {selectedSpaces.map((space) => {
-                  const price = space.plans[0].price;
-                  const typed = Number(discountInputs[space.id] || 0);
-                  const discount = appliedDiscount(price, typed);
-                  return (
-                    <label key={space.id} className="grid grid-cols-[1fr_7rem] items-center gap-2">
-                      <span>
-                        <span className="block text-sm font-medium">{space.location || space.name}</span>
-                        <span className="block text-xs text-[var(--muted)]">
-                          {[space.city, space.state].filter(Boolean).join(" · ")} · {voPlanLabel(planKind)} · {formatInrNumber(price)} · payable {formatInrNumber(withGst(price - discount))}
-                        </span>
-                        {typed > price ? <span className="block text-xs text-[#8a5a12]">Discount is limited to the price.</span> : null}
-                      </span>
-                      <Input
-                        inputMode="numeric"
-                        placeholder="0"
-                        aria-label={`Discount for ${space.location || space.name}`}
-                        className="h-8"
+              {selectedSpaces.length === 0 && offeredCa.length === 0 ? (
+                <p className="mt-3 text-sm text-[var(--muted)]">Select a listing to add a discount.</p>
+              ) : (
+                <div className="mt-3 overflow-hidden rounded-xl border border-[var(--line)]">
+                  <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3 bg-[var(--canvas)] px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-[var(--muted)]">
+                    <span>Item</span>
+                    <span className="text-right">Amount off</span>
+                  </div>
+                  {selectedSpaces.map((space) => {
+                    const price = space.plans[0].price;
+                    const typed = Number(discountInputs[space.id] || 0);
+                    const discount = appliedDiscount(price, typed);
+                    return (
+                      <DiscountField
+                        key={space.id}
+                        label={space.location || space.name}
+                        meta={`${[space.city, space.state].filter(Boolean).join(" · ")} · ${formatInr(price)}`}
+                        capped={typed > price}
                         value={discountInputs[space.id] ?? ""}
-                        onChange={(event) => {
-                          const next = event.target.value.replace(/[^\d]/g, "");
-                          setDiscountInputs((current) => ({ ...current, [space.id]: next }));
-                        }}
+                        payable={`Payable ${formatInr(withGst(price - discount))}`}
+                        onChange={(next) => setDiscountInputs((current) => ({ ...current, [space.id]: next }))}
                       />
-                    </label>
-                  );
-                })}
-                {offeredCa.map((service) => {
-                  const typed = Number(discountInputs[service.id] || 0);
-                  const discount = appliedDiscount(service.price, typed);
-                  return (
-                    <label key={service.id} className="grid grid-cols-[1fr_7rem] items-center gap-2">
-                      <span>
-                        <span className="block text-sm font-medium">{service.name}</span>
-                        <span className="block text-xs text-[var(--muted)]">
-                          CA · {formatInrNumber(service.price)} · payable {formatInrNumber(withGst(service.price - discount))}
-                        </span>
-                        {typed > service.price ? <span className="block text-xs text-[#8a5a12]">Discount is limited to the price.</span> : null}
-                      </span>
-                      <Input
-                        inputMode="numeric"
-                        placeholder="0"
-                        aria-label={`Discount for ${service.name}`}
-                        className="h-8"
+                    );
+                  })}
+                  {offeredCa.map((service) => {
+                    const typed = Number(discountInputs[service.id] || 0);
+                    const discount = appliedDiscount(service.price, typed);
+                    return (
+                      <DiscountField
+                        key={service.id}
+                        label={service.name}
+                        meta={`CA · ${formatInr(service.price)}`}
+                        capped={typed > service.price}
                         value={discountInputs[service.id] ?? ""}
-                        onChange={(event) => {
-                          const next = event.target.value.replace(/[^\d]/g, "");
-                          setDiscountInputs((current) => ({ ...current, [service.id]: next }));
-                        }}
+                        payable={`Payable ${formatInr(withGst(service.price - discount))}`}
+                        onChange={(next) => setDiscountInputs((current) => ({ ...current, [service.id]: next }))}
                       />
-                    </label>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          ) : null}
-        </Card>
+          </Section>
+        </div>
 
-        <Card className="overflow-auto p-0 print:border-0 print:shadow-none">
-          <QuotationLetterEditor
-            editable={isAdmin}
-            copy={state.quotationCopy}
-            onSave={updateQuotationCopy}
-            flushRef={flushLetter}
-            leadName={lead?.name}
-            stateName={stateName}
-            spaces={selectedSpaces}
-            planKind={planKind}
-            caIds={caIds}
-            includeCa={includeCa}
-            discounts={discounts}
-            showTotals={showTotals}
-          />
-        </Card>
+        <div className="xl:sticky xl:top-0">
+          <p className="mb-2 text-xs font-medium text-[var(--muted)] print:hidden">Email preview · this is what the lead receives</p>
+          <Card className="overflow-auto p-0 print:border-0 print:shadow-none">
+            <QuotationLetterEditor
+              editable={isAdmin}
+              copy={state.quotationCopy}
+              onSave={updateQuotationCopy}
+              flushRef={flushLetter}
+              leadName={lead?.name}
+              stateName={stateName}
+              spaces={selectedSpaces}
+              planKind={planKind}
+              caIds={caIds}
+              includeCa={includeCa}
+              discounts={discounts}
+              showTotals={showTotals}
+            />
+          </Card>
+        </div>
       </div>
     </div>
   );
