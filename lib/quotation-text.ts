@@ -2,6 +2,7 @@ import { defaultQuotationCopy, type QuotationCopy } from "@/lib/quotation-copy";
 import { letterPlain, splitLetter } from "@/lib/quotation-letter";
 import { voPlanLabel, type VoPlanKind } from "@/lib/catalog";
 import { formatInrNumber, withGst } from "@/lib/format";
+import { appliedDiscount, linePayable } from "@/lib/quotation-discount";
 import type { CatalogSpace } from "@/lib/types";
 
 export function quotationPlainText({
@@ -11,6 +12,8 @@ export function quotationPlainText({
   planKind,
   caIds,
   includeCa,
+  discounts,
+  showTotals = true,
   copy = defaultQuotationCopy(),
 }: {
   leadName?: string;
@@ -19,18 +22,46 @@ export function quotationPlainText({
   planKind: VoPlanKind;
   caIds: string[];
   includeCa?: boolean;
+  discounts?: Record<string, number>;
+  showTotals?: boolean;
   copy?: QuotationCopy;
 }) {
   const greeting = leadName ? `Dear ${leadName},` : "Dear Sir,";
   const showCa = includeCa !== false;
   const selected = showCa ? copy.caServices.filter((s) => caIds.includes(s.id)) : [];
-  const caRows = (selected.length ? selected : showCa ? copy.caServices : []).map(
-    (s) => `${s.name}\t${formatInrNumber(s.price)}\t${formatInrNumber(withGst(s.price))}\nService Description: ${s.description}`,
-  );
+  const caSource = selected.length ? selected : showCa ? copy.caServices : [];
+  const caHasDiscount = caSource.some((s) => appliedDiscount(s.price, discounts?.[s.id]) > 0);
+  const caRows = caSource.map((s) => {
+    const discount = appliedDiscount(s.price, discounts?.[s.id]);
+    const money = caHasDiscount
+      ? `${formatInrNumber(s.price)}\t${discount ? formatInrNumber(discount) : "—"}\t${formatInrNumber(withGst(s.price - discount))}`
+      : `${formatInrNumber(s.price)}\t${formatInrNumber(withGst(s.price))}`;
+    return `${s.name}\t${money}\nService Description: ${s.description}`;
+  });
+  const listingHasDiscount = spaces.some((space) => appliedDiscount(space.plans[0]?.price ?? 0, discounts?.[space.id]) > 0);
   const options = spaces.map((space, i) => {
     const price = space.plans[0]?.price ?? 0;
-    return `${i + 1}\t${space.location || space.name}\t${space.city || ""}\t${space.state || ""}\t${formatInrNumber(price)}\t${formatInrNumber(withGst(price))}\t${space.listingUrl || ""}`;
+    const discount = appliedDiscount(price, discounts?.[space.id]);
+    const money = listingHasDiscount
+      ? `${formatInrNumber(price)}\t${discount ? formatInrNumber(discount) : "—"}\t${formatInrNumber(withGst(price - discount))}`
+      : `${formatInrNumber(price)}\t${formatInrNumber(withGst(price))}`;
+    return `${i + 1}\t${space.location || space.name}\t${space.city || ""}\t${space.state || ""}\t${money}\t${space.listingUrl || ""}`;
   });
+  const listingHeader = listingHasDiscount
+    ? "Option\tLocation\tCity\tState\t11-month Pricing (INR)\tDiscount (INR)\tTotal Payable (with 18% GST)\tVirtual Office Link"
+    : "Option\tLocation\tCity\tState\t11-month Pricing (INR)\tTotal Payable (with 18% GST)\tVirtual Office Link";
+  const listingSubtotal = spaces.reduce(
+    (sum, space) => sum + linePayable(space.plans[0]?.price ?? 0, discounts?.[space.id]),
+    0,
+  );
+  const caSubtotal = caSource.reduce((sum, service) => sum + linePayable(service.price, discounts?.[service.id]), 0);
+  const totals = showTotals
+    ? [
+        `Subtotal listings\t${formatInrNumber(listingSubtotal)}`,
+        ...(caSource.length ? [`Subtotal CA services\t${formatInrNumber(caSubtotal)}`] : []),
+        `Total payable\t${formatInrNumber(listingSubtotal + caSubtotal)}`,
+      ]
+    : [];
 
   if (copy.letterHtml) {
     const letter = splitLetter(copy.letterHtml);
@@ -41,11 +72,13 @@ export function quotationPlainText({
       "",
       `Options & Pricing for Virtual Office${stateName ? ` (${stateName})` : ""}`,
       voPlanLabel(planKind),
-      "Option\tLocation\tCity\tState\t11-month Pricing (INR)\tTotal Payable (with 18% GST)\tVirtual Office Link",
+      listingHeader,
       ...options,
       ...(caRows.length
         ? ["", "Optional Service - CA (one-time cost)", ...caRows]
         : []),
+      "",
+      ...totals,
       "",
       letterPlain(letter.after),
     ].join("\n");
@@ -64,7 +97,7 @@ export function quotationPlainText({
     "",
     `Options & Pricing for Virtual Office${stateName ? ` (${stateName})` : ""}`,
     `${voPlanLabel(planKind)} · ${copy.pricingNote}`,
-    "Option\tLocation\tCity\tState\t11-month Pricing (INR)\tTotal Payable (with 18% GST)\tVirtual Office Link",
+    listingHeader,
     ...options,
     ...(caRows.length
       ? [
@@ -74,6 +107,8 @@ export function quotationPlainText({
           ...caRows,
         ]
       : []),
+    "",
+    ...totals,
     "",
     "Virtual Office Address can be used for the following purposes:",
     ...copy.uses,

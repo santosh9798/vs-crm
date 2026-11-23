@@ -1,4 +1,5 @@
 import type { VoPlanKind } from "@/lib/catalog";
+import { cleanDiscounts } from "@/lib/quotation-discount";
 import type { CatalogSpace, Quotation, QuotationItem } from "@/lib/types";
 
 export type QuoteOptions = {
@@ -6,6 +7,8 @@ export type QuoteOptions = {
   planKind: VoPlanKind;
   includeCa: boolean;
   ccEmails?: string[];
+  discounts?: Record<string, number>;
+  showTotals?: boolean;
 };
 
 export function parseQuoteOptions(raw: string | null | undefined, fallback?: Partial<QuoteOptions>): QuoteOptions {
@@ -31,6 +34,8 @@ export function parseQuoteOptions(raw: string | null | undefined, fallback?: Par
     planKind,
     includeCa: parsed.includeCa ?? fallback?.includeCa ?? true,
     ccEmails,
+    discounts: cleanDiscounts(parsed.discounts) ?? cleanDiscounts(fallback?.discounts),
+    showTotals: parsed.showTotals ?? fallback?.showTotals ?? true,
   };
 }
 
@@ -87,5 +92,7 @@ export function documentPropsFromQuotation(quote: Quotation, leadName?: string) 
     planKind: options.planKind,
     caIds: caIdsFromItems(quote.items),
     includeCa: options.includeCa,
+    discounts: options.discounts,
+    showTotals: options.showTotals,
   };
 }

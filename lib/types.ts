@@ -154,6 +154,8 @@ export type QuoteOptions = {
   planKind: "gst" | "br" | "ma";
   includeCa: boolean;
   ccEmails?: string[];
+  discounts?: Record<string, number>;
+  showTotals?: boolean;
 };
 
 export type Quotation = {

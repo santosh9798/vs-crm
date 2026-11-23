@@ -67,6 +67,7 @@ type DemoContextValue = {
   deleteTodo: (id: string) => Promise<void>;
   addQuotation: (q: Omit<Quotation, "id" | "createdAt">) => Promise<Quotation & { mailError?: string }>;
   sendQuotation: (id: string, ccEmails?: string[]) => Promise<{ mailError?: string }>;
+  setQuotationTotals: (id: string, showTotals: boolean) => Promise<void>;
   testSmtp: () => Promise<{ to: string }>;
   checkMetaToken: () => Promise<{ id: string; name: string; expiresAt: string | null; neverExpires: boolean }>;
   markNotificationsRead: (ids?: string[]) => Promise<void>;
@@ -352,6 +353,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [act],
   );
 
+  const setQuotationTotals: DemoContextValue["setQuotationTotals"] = useCallback(
+    async (id, showTotals) => {
+      await act("quotation.totals", { id, showTotals });
+    },
+    [act],
+  );
+
   const testSmtp: DemoContextValue["testSmtp"] = useCallback(
     async () => {
       const data = await act("smtp.test", {});
@@ -530,6 +538,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     deleteTodo,
     addQuotation,
     sendQuotation,
+    setQuotationTotals,
     testSmtp,
     checkMetaToken,
     markNotificationsRead,

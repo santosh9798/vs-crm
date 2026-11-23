@@ -304,19 +304,34 @@ export async function runAction(user: User, type: string, payload: Record<string
         };
       }
     }
+    case "quotation.totals": {
+      if (!isAdmin(user) && !can(user, "send_quotations")) throw new Error("Cannot send quotations");
+      const quote = await prisma.quotation.findUnique({ where: { id: String(payload.id) } });
+      if (!quote) throw new Error("Quotation not found");
+      await assertLead(user, quote.leadId);
+      const options = parseQuoteOptions(quote.pdfPath);
+      await prisma.quotation.update({
+        where: { id: quote.id },
+        data: { pdfPath: encodeQuoteOptions({ ...options, showTotals: payload.showTotals !== false }) },
+      });
+      return { ok: true };
+    }
     case "quotation.send": {
       if (!isAdmin(user) && !can(user, "send_quotations")) throw new Error("Cannot send quotations");
       const quote = await prisma.quotation.findUnique({ where: { id: String(payload.id) } });
       if (!quote) throw new Error("Quotation not found");
       await assertLead(user, quote.leadId);
-      if (Array.isArray(payload.ccEmails)) {
+      if (Array.isArray(payload.ccEmails) || typeof payload.showTotals === "boolean") {
         const options = parseQuoteOptions(quote.pdfPath);
         await prisma.quotation.update({
           where: { id: quote.id },
           data: {
             pdfPath: encodeQuoteOptions({
               ...options,
-              ccEmails: normalizeEmails(payload.ccEmails.map((value) => String(value))),
+              ...(Array.isArray(payload.ccEmails)
+                ? { ccEmails: normalizeEmails(payload.ccEmails.map((value) => String(value))) }
+                : {}),
+              ...(typeof payload.showTotals === "boolean" ? { showTotals: payload.showTotals } : {}),
             }),
           },
         });

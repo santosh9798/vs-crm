@@ -8,6 +8,7 @@ import { quotationPlainText } from "@/components/quotation-document";
 import { QuotationLetterEditor } from "@/components/quotation-letter-editor";
 import { useDemo } from "@/lib/demo-store";
 import { formatInrNumber, withGst } from "@/lib/format";
+import { appliedDiscount, linePayable } from "@/lib/quotation-discount";
 import { Button, Card, Field, Input, PageHeader, Select, cn } from "@/components/ui";
 import type { CatalogSpace, QuotationItem } from "@/lib/types";
 
@@ -48,6 +49,8 @@ function Wizard() {
   const [saving, setSaving] = useState<"draft" | "sent" | null>(null);
   const [emailQuery, setEmailQuery] = useState("");
   const [emailOpen, setEmailOpen] = useState(false);
+  const [discountInputs, setDiscountInputs] = useState<Record<string, string>>({});
+  const [showTotals, setShowTotals] = useState(true);
 
   useEffect(() => {
     const url = state.settings.catalogApiUrl.trim();
@@ -168,6 +171,24 @@ function Wizard() {
   const selectVisible = () => setSpaceIds((ids) => [...new Set([...ids, ...visibleSpaces.map((s) => s.id)])]);
   const clearSpaces = () => setSpaceIds([]);
 
+  const offeredCa = includeCa
+    ? caIds.length
+      ? state.quotationCopy.caServices.filter((service) => caIds.includes(service.id))
+      : state.quotationCopy.caServices
+    : [];
+  const discounts = useMemo(() => {
+    const amounts: Record<string, number> = {};
+    for (const space of selectedSpaces) {
+      const amount = appliedDiscount(space.plans[0].price, Number(discountInputs[space.id] || 0));
+      if (amount > 0) amounts[space.id] = amount;
+    }
+    for (const service of offeredCa) {
+      const amount = appliedDiscount(service.price, Number(discountInputs[service.id] || 0));
+      if (amount > 0) amounts[service.id] = amount;
+    }
+    return amounts;
+  }, [selectedSpaces, offeredCa, discountInputs]);
+
   const quoteItems: QuotationItem[] = useMemo(() => {
     const spaces: QuotationItem[] = selectedSpaces.map((s) => ({
       id: `qi_${s.id}`,
@@ -178,35 +199,34 @@ function Wizard() {
       duration: "11 months",
       quantity: 1,
       unitPrice: s.plans[0].price,
-      lineTotal: withGst(s.plans[0].price),
+      lineTotal: withGst(s.plans[0].price - (discounts[s.id] ?? 0)),
       city: s.city,
       state: s.state,
       location: s.location || s.name,
       listingUrl: s.listingUrl,
       kind: "space",
     }));
-    const cas: QuotationItem[] = includeCa
-      ? (caIds.length ? state.quotationCopy.caServices.filter((c) => caIds.includes(c.id)) : [...state.quotationCopy.caServices]).map((c) => ({
-          id: c.id,
-          spaceId: c.id,
-          name: c.name,
-          details: c.description,
-          planName: "CA (one-time)",
-          duration: "one-time",
-          quantity: 1,
-          unitPrice: c.price,
-          lineTotal: withGst(c.price),
-          kind: "ca",
-        }))
-      : [];
+    const cas: QuotationItem[] = offeredCa.map((c) => ({
+      id: c.id,
+      spaceId: c.id,
+      name: c.name,
+      details: c.description,
+      planName: "CA (one-time)",
+      duration: "one-time",
+      quantity: 1,
+      unitPrice: c.price,
+      lineTotal: withGst(c.price - (discounts[c.id] ?? 0)),
+      kind: "ca",
+    }));
     return [...spaces, ...cas];
-  }, [selectedSpaces, planKind, caIds, includeCa, state.quotationCopy.caServices]);
+  }, [selectedSpaces, planKind, offeredCa, discounts]);
 
   const stateName =
     [...new Set(selectedSpaces.map((s) => s.state).filter((name): name is string => Boolean(name)))].join(", ") ||
     stateIds.map((id) => catalog.states.find((s) => s.id === id)?.name ?? id).join(", ");
-  const lowest = selectedSpaces.reduce((min, space) => Math.min(min, space.plans[0].price), Number.POSITIVE_INFINITY);
-  const quoteTotal = selectedSpaces.length && Number.isFinite(lowest) ? withGst(lowest) : 0;
+  const quoteTotal =
+    selectedSpaces.reduce((sum, space) => sum + linePayable(space.plans[0].price, discounts[space.id]), 0) +
+    offeredCa.reduce((sum, service) => sum + linePayable(service.price, discounts[service.id]), 0);
   const visibleStates = catalog.states.filter(
     (s) => !stateQuery.trim() || s.name.toLowerCase().includes(stateQuery.trim().toLowerCase()),
   );
@@ -228,7 +248,7 @@ function Wizard() {
         status: as,
         sentAt: as === "sent" ? new Date().toISOString() : null,
         items: quoteItems,
-        options: { stateName, planKind, includeCa, ccEmails },
+        options: { stateName, planKind, includeCa, ccEmails, discounts, showTotals },
       });
       if (created.mailError) {
         toast(`Quotation saved, but email failed: ${created.mailError}`, "err");
@@ -255,6 +275,8 @@ function Wizard() {
       planKind,
       caIds,
       includeCa,
+      discounts,
+      showTotals,
       copy: state.quotationCopy,
     });
     await navigator.clipboard.writeText(text);
@@ -490,6 +512,83 @@ function Wizard() {
               </div>
             ) : null}
           </div>
+
+          <label className="mt-4 flex cursor-pointer items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={showTotals}
+              onChange={() => setShowTotals((on) => !on)}
+            />
+            <span>
+              Show subtotal
+              <span className="block text-xs text-[var(--muted)]">Untick to hide the subtotals and the total payable. Tick again to show them.</span>
+            </span>
+          </label>
+
+          {selectedSpaces.length > 0 || offeredCa.length > 0 ? (
+            <div className="mt-4">
+              <p className="text-xs font-medium text-[var(--muted)]">Discount</p>
+              <p className="mt-1 text-xs text-[var(--muted)]">
+                A fixed amount off one listing or one CA fee, for the plan selected above. GST is added after the discount.
+              </p>
+              <div className="mt-2 space-y-2">
+                {selectedSpaces.map((space) => {
+                  const price = space.plans[0].price;
+                  const typed = Number(discountInputs[space.id] || 0);
+                  const discount = appliedDiscount(price, typed);
+                  return (
+                    <label key={space.id} className="grid grid-cols-[1fr_7rem] items-center gap-2">
+                      <span>
+                        <span className="block text-sm font-medium">{space.location || space.name}</span>
+                        <span className="block text-xs text-[var(--muted)]">
+                          {[space.city, space.state].filter(Boolean).join(" · ")} · {voPlanLabel(planKind)} · {formatInrNumber(price)} · payable {formatInrNumber(withGst(price - discount))}
+                        </span>
+                        {typed > price ? <span className="block text-xs text-[#8a5a12]">Discount is limited to the price.</span> : null}
+                      </span>
+                      <Input
+                        inputMode="numeric"
+                        placeholder="0"
+                        aria-label={`Discount for ${space.location || space.name}`}
+                        className="h-8"
+                        value={discountInputs[space.id] ?? ""}
+                        onChange={(event) => {
+                          const next = event.target.value.replace(/[^\d]/g, "");
+                          setDiscountInputs((current) => ({ ...current, [space.id]: next }));
+                        }}
+                      />
+                    </label>
+                  );
+                })}
+                {offeredCa.map((service) => {
+                  const typed = Number(discountInputs[service.id] || 0);
+                  const discount = appliedDiscount(service.price, typed);
+                  return (
+                    <label key={service.id} className="grid grid-cols-[1fr_7rem] items-center gap-2">
+                      <span>
+                        <span className="block text-sm font-medium">{service.name}</span>
+                        <span className="block text-xs text-[var(--muted)]">
+                          CA · {formatInrNumber(service.price)} · payable {formatInrNumber(withGst(service.price - discount))}
+                        </span>
+                        {typed > service.price ? <span className="block text-xs text-[#8a5a12]">Discount is limited to the price.</span> : null}
+                      </span>
+                      <Input
+                        inputMode="numeric"
+                        placeholder="0"
+                        aria-label={`Discount for ${service.name}`}
+                        className="h-8"
+                        value={discountInputs[service.id] ?? ""}
+                        onChange={(event) => {
+                          const next = event.target.value.replace(/[^\d]/g, "");
+                          setDiscountInputs((current) => ({ ...current, [service.id]: next }));
+                        }}
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
         </Card>
 
         <Card className="overflow-auto p-0 print:border-0 print:shadow-none">
@@ -504,6 +603,8 @@ function Wizard() {
             planKind={planKind}
             caIds={caIds}
             includeCa={includeCa}
+            discounts={discounts}
+            showTotals={showTotals}
           />
         </Card>
       </div>

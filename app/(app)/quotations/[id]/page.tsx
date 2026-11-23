@@ -14,7 +14,7 @@ import { documentPropsFromQuotation, parseQuoteOptions } from "@/lib/quotation-v
 export default function QuotationDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { state, visibleLeads, can, isAdmin, sendQuotation, toast, updateQuotationCopy } = useDemo();
+  const { state, visibleLeads, can, isAdmin, sendQuotation, setQuotationTotals, toast, updateQuotationCopy } = useDemo();
   const flushLetter = useRef<(() => Promise<void>) | null>(null);
   const users = useUserMap();
   const quote = state.quotations.find((q) => q.id === id);
@@ -23,15 +23,22 @@ export default function QuotationDetailPage() {
     : undefined;
   const [sending, setSending] = useState(false);
   const [ccEmails, setCcEmails] = useState<string[]>([]);
+  const [showTotals, setShowTotals] = useState(true);
   const canSend = isAdmin || can("send_quotations");
   const jobs = quote
     ? state.emailJobs.filter((e) => e.leadId === quote.leadId && e.templateId === "et_quote")
     : [];
-  const storedCcKey = (quote ? parseQuoteOptions(quote.optionsJson).ccEmails ?? [] : []).join(",");
+  const storedOptions = quote ? parseQuoteOptions(quote.optionsJson) : null;
+  const storedCcKey = (storedOptions?.ccEmails ?? []).join(",");
+  const storedTotals = storedOptions ? storedOptions.showTotals !== false : true;
 
   useEffect(() => {
     setCcEmails(storedCcKey ? storedCcKey.split(",") : []);
   }, [quote?.id, storedCcKey]);
+
+  useEffect(() => {
+    setShowTotals(storedTotals);
+  }, [quote?.id, storedTotals]);
 
   if (!quote) {
     return (
@@ -46,7 +53,7 @@ export default function QuotationDetailPage() {
   const sendLabel = quote.status === "sent" ? "Resend email" : "Send to lead";
 
   const copyQuote = async () => {
-    await navigator.clipboard.writeText(quotationPlainText({ ...doc, copy: state.quotationCopy }));
+    await navigator.clipboard.writeText(quotationPlainText({ ...doc, showTotals, copy: state.quotationCopy }));
     toast("Quotation copied — paste into email or WhatsApp");
   };
 
@@ -104,6 +111,25 @@ export default function QuotationDetailPage() {
 
       {canSend ? (
         <Card className="mb-4 print:hidden">
+          <label className="mb-3 flex cursor-pointer items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={showTotals}
+              onChange={() => {
+                const next = !showTotals;
+                setShowTotals(next);
+                setQuotationTotals(quote.id, next).catch((err: Error) => {
+                  setShowTotals(!next);
+                  toast(err.message || "Could not update the subtotal", "err");
+                });
+              }}
+            />
+            <span>
+              Show subtotal
+              <span className="block text-xs text-[var(--muted)]">Untick to hide the subtotals and the total payable. Tick again to show them.</span>
+            </span>
+          </label>
           <QuotationCcField
             users={state.users}
             emails={ccEmails}
@@ -139,6 +165,7 @@ export default function QuotationDetailPage() {
           onSave={updateQuotationCopy}
           flushRef={flushLetter}
           {...doc}
+          showTotals={showTotals}
         />
       </Card>
     </div>

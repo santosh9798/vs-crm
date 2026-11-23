@@ -23,17 +23,6 @@ function command(name: string, value?: string) {
   document.execCommand(name, false, value);
 }
 
-function EditorRegion({ regionRef }: { regionRef: RefObject<HTMLDivElement | null> }) {
-  return (
-    <div
-      ref={regionRef}
-      contentEditable
-      suppressContentEditableWarning
-      className="quotation-letter min-h-16 rounded-md px-2 py-1 outline-none focus:bg-[#f4faf7]"
-    />
-  );
-}
-
 export function QuotationLetterEditor({
   editable,
   copy,
@@ -45,6 +34,8 @@ export function QuotationLetterEditor({
   planKind,
   caIds,
   includeCa,
+  discounts,
+  showTotals,
 }: {
   editable: boolean;
   copy: QuotationCopy;
@@ -56,6 +47,8 @@ export function QuotationLetterEditor({
   planKind: VoPlanKind;
   caIds: string[];
   includeCa?: boolean;
+  discounts?: Record<string, number>;
+  showTotals?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -139,9 +132,12 @@ export function QuotationLetterEditor({
         planKind={planKind}
         caIds={caIds}
         includeCa={includeCa}
+        discounts={discounts}
+        showTotals={showTotals}
         copy={copy}
-        beforeSlot={editing ? <EditorRegion regionRef={beforeRef} /> : undefined}
-        afterSlot={editing ? <EditorRegion regionRef={afterRef} /> : undefined}
+        editing={editing}
+        beforeRef={beforeRef}
+        afterRef={afterRef}
       />
     </div>
   );
