@@ -158,14 +158,22 @@ export function mapGraphLead(lead: GraphLead, ping: { adId: string; formId: stri
   };
 }
 
+type GraphError = {
+  message?: string;
+  type?: string;
+  code?: number;
+  error_subcode?: number;
+  fbtrace_id?: string;
+};
+
 async function graphGet<T>(path: string, token: string, params: Record<string, string> = {}) {
   const url = new URL(`${GRAPH}/${path.replace(/^\//, "")}`);
   url.searchParams.set("access_token", token);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
   const res = await fetch(url.toString(), { cache: "no-store" });
-  const json = (await res.json()) as T & { error?: { message?: string } };
+  const json = (await res.json()) as T & { error?: GraphError };
   if (!res.ok || json.error) {
-    throw new Error(clarifyMetaError(json.error?.message || `Graph API ${res.status}`));
+    throw new Error(clarifyMetaError(json.error?.message || `Graph API ${res.status}`, path, json.error));
   }
   return json;
 }
@@ -184,9 +192,16 @@ export async function resolvePageAccessToken(token: string, pageId = "") {
       fields: "id,access_token",
     });
     const pages = accounts.data ?? [];
-    const match = pageId ? pages.find((page) => page.id === pageId) : pages[0];
+    const match = pageId ? pages.find((page) => page.id === pageId) : undefined;
     if (match?.access_token) return match.access_token;
-  } catch {
+    if (pageId && pages.length > 0) {
+      throw new Error(
+        `Saved token can reach ${pages.length} Page(s), but not Page ${pageId}. Assign the System User to that Page in Meta Business Suite, generate a new Page token, Save Meta, then Reprocess.`,
+      );
+    }
+    if (!pageId && pages[0]?.access_token) return pages[0].access_token;
+  } catch (err) {
+    if (err instanceof Error && /Saved token can reach/i.test(err.message)) throw err;
     // use the saved token as-is
   }
   return token;
@@ -198,9 +213,21 @@ export async function fetchGraphLead(leadgenId: string, pageAccessToken: string)
   });
 }
 
-function clarifyMetaError(message: string) {
+function clarifyMetaError(message: string, path = "", error?: GraphError) {
   if (/session has expired|access token.*expir/i.test(message)) {
     return `${message} Graph API Explorer / user tokens expire in a few hours. Paste a never-expiring System User Page token in Integrations, then Reprocess.`;
+  }
+  if (/does not exist, cannot be loaded due to missing permissions/i.test(message)) {
+    const objectHint = path && /^\d+$/.test(path) ? ` Object ${path} is the lead Meta sent.` : "";
+    return (
+      `${message}${objectHint} ` +
+      `Test leads from app admins still work with Standard Access. Real customer leads need Advanced Access for leads_retrieval on the Meta app, ` +
+      `the System User assigned to this Page (and ad account), and Leads Access granted for the app/user in Meta Business Suite. ` +
+      `After Meta approves Advanced Access, paste a fresh never-expiring Page token, click Check token, then Reprocess.`
+    );
+  }
+  if (error?.code) {
+    return `${message} (Meta code ${error.code}${error.error_subcode ? `/${error.error_subcode}` : ""})`;
   }
   return message;
 }
@@ -221,26 +248,46 @@ export async function inspectStoredPageToken() {
 
   let expiresAt: string | null = null;
   let neverExpires = false;
+  let scopes: string[] = [];
+  let tokenType = "";
   try {
     const debugUrl = new URL(`${GRAPH}/debug_token`);
     debugUrl.searchParams.set("input_token", token);
     debugUrl.searchParams.set("access_token", token);
     const debugRes = await fetch(debugUrl, { cache: "no-store" });
     const debug = (await debugRes.json()) as {
-      data?: { expires_at?: number; is_valid?: boolean; type?: string };
+      data?: {
+        expires_at?: number;
+        is_valid?: boolean;
+        type?: string;
+        scopes?: string[];
+        granular_scopes?: { scope?: string }[];
+      };
     };
     const exp = Number(debug.data?.expires_at ?? 0);
     if (exp === 0) neverExpires = true;
     else if (exp > 0) expiresAt = new Date(exp * 1000).toISOString();
+    tokenType = String(debug.data?.type ?? "");
+    scopes = [
+      ...(debug.data?.scopes ?? []),
+      ...(debug.data?.granular_scopes ?? []).map((row) => String(row.scope ?? "")).filter(Boolean),
+    ];
   } catch {
     // debug_token is optional; /me already proved the token works
   }
+
+  const missingLeadScopes = ["leads_retrieval", "pages_manage_ads", "pages_show_list", "pages_read_engagement"].filter(
+    (scope) => scopes.length > 0 && !scopes.includes(scope),
+  );
 
   return {
     id: me.id ?? "",
     name: me.name ?? "",
     expiresAt,
     neverExpires,
+    tokenType,
+    scopes,
+    missingLeadScopes,
   };
 }
 
@@ -258,7 +305,8 @@ export async function processMetaEvent(eventId: string) {
     try {
       const meta = await loadMetaConfig();
       if (!meta.pageAccessToken) throw new Error("Meta page access token is not set");
-      const pageId = meta.pageId || String(raw.graph?.pageId ?? raw.page_id ?? "");
+      // Prefer the Page on the webhook ping — that is the Page that owns the lead.
+      const pageId = String(raw.graph?.pageId ?? raw.page_id ?? meta.pageId ?? "").trim();
       const pageToken = await resolvePageAccessToken(meta.pageAccessToken, pageId);
       const graph = await fetchGraphLead(leadgenId, pageToken);
       const mapped = mapGraphLead(graph, {

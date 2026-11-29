@@ -55,9 +55,17 @@ export default function IntegrationsPage() {
           Instant Form fills become CRM leads with source Meta Ads and use Assignment percentages.
         </p>
         <p className="mt-2 text-sm text-[#b45309]">
-          Do not paste a Graph API Explorer token — those expire in a few hours. Use a System User token with expiry{" "}
-          <strong>Never</strong> and permission <code>leads_retrieval</code> (Meta Business Suite → Business settings → Users →
-          System users). After saving, click Check token, then Reprocess failed Meta events.
+          Do not paste a Graph API Explorer token — those expire in a few hours. Use a System User Page token with expiry{" "}
+          <strong>Never</strong> and permissions <code>leads_retrieval</code>, <code>pages_manage_ads</code>,{" "}
+          <code>pages_show_list</code>, and <code>pages_read_engagement</code> (Meta Business Suite → Business settings → Users →
+          System users → assign to the Page and ad account → Generate token). After saving, click Check token, then Reprocess
+          failed Meta events.
+        </p>
+        <p className="mt-2 text-sm text-[#b45309]">
+          Test leads from the Lead Ads Testing Tool can succeed while real Instant Form leads fail with “Object does not
+          exist / missing permissions.” That means the Meta app still has only Standard Access. Open Meta Developer Console →
+          App Review → Permissions and Features → request <strong>Advanced Access</strong> for <code>leads_retrieval</code>,
+          keep the app in Live mode, and confirm Leads Access Manager allows this app or System User on the Page.
         </p>
         {callbackUrl.includes("localhost") ? (
           <p className="mt-2 text-sm text-[#b45309]">
@@ -130,9 +138,13 @@ export default function IntegrationsPage() {
                   : info.expiresAt
                     ? `expires ${new Date(info.expiresAt).toLocaleString()}`
                     : "expiry unknown";
-                const message = `Token valid for ${info.name || "Page"} (${info.id}) — ${expiry}`;
+                const missing =
+                  Array.isArray(info.missingLeadScopes) && info.missingLeadScopes.length
+                    ? ` · missing ${info.missingLeadScopes.join(", ")}`
+                    : "";
+                const message = `Token valid for ${info.name || "Page"} (${info.id}) — ${expiry}${missing}`;
                 setTokenStatus(message);
-                toast(message, info.neverExpires ? "ok" : "info");
+                toast(message, info.neverExpires && !missing ? "ok" : "info");
               } catch (err) {
                 const message = err instanceof Error ? err.message : "Token check failed";
                 setTokenStatus(message);

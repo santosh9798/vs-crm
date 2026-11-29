@@ -38,7 +38,7 @@ export function toUserDto(row: {
     ? {
         view_all_leads: row.permissions.viewAllLeads,
         reassign_leads: row.permissions.reassignLeads,
-        export: row.permissions.export,
+        export: row.role === "admin",
         create_fields: row.permissions.createFields,
         send_quotations: row.permissions.sendQuotations,
       }
@@ -80,6 +80,7 @@ export function isAdmin(user: User) {
 
 export function can(user: User, key: keyof Permissions) {
   if (user.role === "admin") return true;
+  if (key === "export") return false;
   return user.permissions[key];
 }
 

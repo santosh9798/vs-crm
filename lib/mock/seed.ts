@@ -59,7 +59,7 @@ export const users: User[] = [
     isActive: true,
     allocationPercent: 40,
     inRotation: true,
-    permissions: { ...offPerms, send_quotations: true, export: true },
+    permissions: { ...offPerms, send_quotations: true },
     phone: "+91 98100 11001",
     initials: "PS",
   },

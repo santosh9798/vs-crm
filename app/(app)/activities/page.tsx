@@ -186,7 +186,7 @@ function ActivitiesInner() {
               onChange={setColumnIds}
               onReset={() => setColumnIds(DEFAULT_ACTIVITY_COLUMNS)}
             />
-            {can("export") ? (
+            {isAdmin ? (
               <>
                 <Button variant="outline" size="sm" onClick={exportFile}>Export CSV</Button>
                 <Button variant="outline" size="sm" onClick={exportFile}>Export Excel</Button>

@@ -69,7 +69,13 @@ type DemoContextValue = {
   sendQuotation: (id: string, ccEmails?: string[]) => Promise<{ mailError?: string }>;
   setQuotationTotals: (id: string, showTotals: boolean) => Promise<void>;
   testSmtp: () => Promise<{ to: string }>;
-  checkMetaToken: () => Promise<{ id: string; name: string; expiresAt: string | null; neverExpires: boolean }>;
+  checkMetaToken: () => Promise<{
+    id: string;
+    name: string;
+    expiresAt: string | null;
+    neverExpires: boolean;
+    missingLeadScopes?: string[];
+  }>;
   markNotificationsRead: (ids?: string[]) => Promise<void>;
   upsertCustomField: (field: Partial<CustomField> & { label: string; type: FieldType }) => Promise<void>;
   reorderCustomFields: (ids: string[]) => Promise<void>;
@@ -137,6 +143,7 @@ async function parseJson(res: Response) {
     match?: { id: string; name: string; assignedToName: string } | null;
     expiresAt?: string | null;
     neverExpires?: boolean;
+    missingLeadScopes?: string[];
   };
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
@@ -205,6 +212,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         match?: { id: string; name: string; assignedToName: string } | null;
         expiresAt?: string | null;
         neverExpires?: boolean;
+        missingLeadScopes?: string[];
       };
       if (data.state) applyState(data.state);
       if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
@@ -219,6 +227,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     (key: keyof Permissions) => {
       if (!currentUser) return false;
       if (currentUser.role === "admin") return true;
+      if (key === "export") return false;
       return currentUser.permissions[key];
     },
     [currentUser],
@@ -378,6 +387,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         name: data.name ?? "",
         expiresAt: data.expiresAt ?? null,
         neverExpires: Boolean(data.neverExpires),
+        missingLeadScopes: Array.isArray(data.missingLeadScopes) ? data.missingLeadScopes : [],
       };
     },
     [act],

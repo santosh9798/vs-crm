@@ -527,7 +527,7 @@ export async function runAction(user: User, type: string, payload: Record<string
               data: {
                 viewAllLeads: input.permissions.view_all_leads,
                 reassignLeads: input.permissions.reassign_leads,
-                export: input.permissions.export,
+                export: existing.role === "admin",
                 createFields: input.permissions.create_fields,
                 sendQuotations: input.permissions.send_quotations,
               },
