@@ -3,14 +3,16 @@ import { hashSync } from "bcryptjs";
 
 const prisma = new PrismaClient();
 
-const STAGES: { id: string; name: string; position: number; kind: StageKind; color: string }[] = [
+const STAGES: { id: string; name: string; position: number; kind: StageKind; color: string; isActive?: boolean }[] = [
   { id: "st_new", name: "New", position: 1, kind: "open", color: "#4C7DFF" },
   { id: "st_active", name: "Active", position: 2, kind: "open", color: "#F5A524" },
-  { id: "st_interested", name: "Interested", position: 3, kind: "open", color: "#8B5CF6" },
-  { id: "st_followup", name: "Follow-up", position: 4, kind: "open", color: "#14B8A6" },
-  { id: "st_booking", name: "Booking", position: 5, kind: "open", color: "#F97316" },
-  { id: "st_converted", name: "Converted", position: 6, kind: "converted", color: "#16A34A" },
-  { id: "st_lost", name: "Lost", position: 7, kind: "lost", color: "#6B7280" },
+  { id: "st_active_rnr", name: "Active/RNR", position: 3, kind: "open", color: "#E11D48" },
+  { id: "st_interested", name: "Interested", position: 4, kind: "open", color: "#8B5CF6" },
+  { id: "st_followup", name: "Follow-up", position: 5, kind: "open", color: "#14B8A6", isActive: false },
+  { id: "st_booking", name: "Booking", position: 6, kind: "open", color: "#F97316" },
+  { id: "st_converted", name: "Converted", position: 7, kind: "converted", color: "#16A34A" },
+  { id: "st_lost", name: "Lost", position: 8, kind: "lost", color: "#6B7280" },
+  { id: "st_irrelevant", name: "Irrelevant", position: 9, kind: "lost", color: "#9CA3AF" },
 ];
 
 const FIELDS: {
@@ -45,14 +47,60 @@ const FIELDS: {
 ];
 
 const TEMPLATES = [
-  { id: "et_new", kind: "stage" as TemplateKind, stageId: "st_new", subject: "Welcome to {{company_name}}, {{lead_name}}", body: "Hi {{lead_name}},\n\nThank you for your interest. {{salesperson_name}} ({{salesperson_phone}}) will be in touch shortly.\n\n— {{company_name}}", delayDays: 0, isActive: true },
-  { id: "et_active", kind: "stage" as TemplateKind, stageId: "st_active", subject: "Next steps for your virtual office", body: "Hi {{lead_name}},\n\nJust checking in from {{company_name}}. Happy to help you shortlist an address in your city.\n\n{{salesperson_name}}", delayDays: 2, isActive: true },
-  { id: "et_interested", kind: "stage" as TemplateKind, stageId: "st_interested", subject: "Shall we send a quotation?", body: "Hi {{lead_name}},\n\nYou are currently in {{stage}}. I can send a quotation for the spaces we discussed.\n\n{{salesperson_name}}", delayDays: 2, isActive: true },
-  { id: "et_followup", kind: "stage" as TemplateKind, stageId: "st_followup", subject: "Following up, {{lead_name}}", body: "Hi {{lead_name}},\n\nWanted to follow up on your virtual office enquiry. Reply to this email or call {{salesperson_phone}}.\n\n{{salesperson_name}}", delayDays: 3, isActive: true },
-  { id: "et_booking", kind: "stage" as TemplateKind, stageId: "st_booking", subject: "Ready when you are", body: "Hi {{lead_name}},\n\nYour booking is in progress. Let us know if you need the quotation reissued.\n\n{{company_name}}", delayDays: 1, isActive: true },
-  { id: "et_converted", kind: "stage" as TemplateKind, stageId: "st_converted", subject: "Welcome aboard", body: "Hi {{lead_name}},\n\nGreat to have you with {{company_name}}. Your salesperson {{salesperson_name}} remains your point of contact.", delayDays: 0, isActive: true },
-  { id: "et_lost", kind: "stage" as TemplateKind, stageId: "st_lost", subject: "We'll be here", body: "Hi {{lead_name}},\n\nWe have closed this enquiry for now. You can always reach {{salesperson_name}} if plans change.", delayDays: 0, isActive: false },
-  { id: "et_quote", kind: "quotation" as TemplateKind, stageId: null, subject: "Your virtual office quotation", body: "Hi {{lead_name}},\n\nPlease find your quotation. Prices are in INR as listed on our website, including 18% GST.\n\n{{salesperson_name}}\n{{salesperson_phone}}", delayDays: 0, isActive: true },
+  {
+    id: "et_sf_welcome",
+    kind: "quotation" as TemplateKind,
+    stageId: null,
+    subject: "Welcome to {{company_name}}, {{lead_name}}",
+    body: "Hi {{lead_name}},\n\nThank you for your interest in a virtual office with {{company_name}}. We're glad to support your next step.\n\nYour advisor will be in touch shortly to understand your requirements and recommend suitable locations.\n\nReply to this email anytime if you have questions in the meantime.",
+    delayDays: 0,
+    isActive: true,
+  },
+  {
+    id: "et_sf_active",
+    kind: "quotation" as TemplateKind,
+    stageId: null,
+    subject: "Following up on your quotation",
+    body: "Hi {{lead_name}},\n\nI wanted to follow up on the virtual office quotation we shared with you.\n\nIf helpful, I can walk you through the locations, compare plans, or adjust the quotation to better match your needs.\n\nJust reply to this email and I'll take care of it.",
+    delayDays: 1,
+    isActive: true,
+  },
+  {
+    id: "et_sf_active_rnr",
+    kind: "quotation" as TemplateKind,
+    stageId: null,
+    subject: "Still interested? We tried reaching you",
+    body: "Hi {{lead_name}},\n\nWe tried reaching you about your virtual office enquiry and wanted to make sure you still have what you need.\n\nIf now is a better time, reply to this email or call us and we'll pick up right where we left off.",
+    delayDays: 1,
+    isActive: true,
+  },
+  {
+    id: "et_sf_interested",
+    kind: "quotation" as TemplateKind,
+    stageId: null,
+    subject: "Next steps for your virtual office",
+    body: "Hi {{lead_name}},\n\nGreat to hear you're interested in moving ahead with {{company_name}}.\n\nTell us if you'd like a revised quotation, a shortlist of addresses, or a quick call to finalise next steps — we're ready when you are.",
+    delayDays: 1,
+    isActive: true,
+  },
+  {
+    id: "et_sf_booking",
+    kind: "quotation" as TemplateKind,
+    stageId: null,
+    subject: "Ready when you are to book",
+    body: "Hi {{lead_name}},\n\nYour booking with {{company_name}} is nearly complete.\n\nIf you need any help with payment, paperwork, or choosing the final address, reply to this email and we'll assist you promptly.",
+    delayDays: 1,
+    isActive: true,
+  },
+  {
+    id: "et_quote",
+    kind: "quotation" as TemplateKind,
+    stageId: null,
+    subject: "Your virtual office quotation",
+    body: "Hi {{lead_name}},\n\nPlease find your quotation. Prices are in INR as listed on our website, including 18% GST.\n\n{{salesperson_name}}\n{{salesperson_phone}}",
+    delayDays: 0,
+    isActive: true,
+  },
 ];
 
 function initials(name: string) {
@@ -125,8 +173,14 @@ async function main() {
   for (const stage of STAGES) {
     await prisma.leadStage.upsert({
       where: { id: stage.id },
-      update: { name: stage.name, position: stage.position, kind: stage.kind, color: stage.color },
-      create: stage,
+      update: {
+        name: stage.name,
+        position: stage.position,
+        kind: stage.kind,
+        color: stage.color,
+        isActive: stage.isActive ?? true,
+      },
+      create: { ...stage, isActive: stage.isActive ?? true },
     });
   }
 

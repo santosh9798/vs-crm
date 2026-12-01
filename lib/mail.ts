@@ -50,6 +50,8 @@ export async function sendMail(input: {
   text: string;
   html: string;
   replyTo?: string;
+  inReplyTo?: string;
+  references?: string;
 }) {
   const smtp = await loadSmtpConfig();
   assertSmtpReady(smtp);
@@ -70,6 +72,8 @@ export async function sendMail(input: {
     subject: input.subject,
     text: input.text,
     html: input.html,
+    inReplyTo: input.inReplyTo,
+    references: input.references,
   });
   return { messageId: info.messageId ?? "sent" };
 }

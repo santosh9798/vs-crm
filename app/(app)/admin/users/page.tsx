@@ -12,17 +12,67 @@ const TOGGLES: { key: keyof Permissions; label: string }[] = [
   { key: "send_quotations", label: "Send quotations" },
 ];
 
+const emptyForm = { name: "", email: "", phone: "", password: "" };
+
 export default function UsersPage() {
   const { state, upsertUser, toast } = useDemo();
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
+  const [editing, setEditing] = useState<User | null>(null);
+  const [form, setForm] = useState(emptyForm);
+  const [saving, setSaving] = useState(false);
+
+  const openCreate = () => {
+    setEditing(null);
+    setForm(emptyForm);
+    setOpen(true);
+  };
+
+  const openEdit = (u: User) => {
+    setEditing(u);
+    setForm({ name: u.name, email: u.email, phone: u.phone, password: "" });
+    setOpen(true);
+  };
+
+  const closeModal = () => {
+    setOpen(false);
+    setEditing(null);
+    setForm(emptyForm);
+  };
 
   const deactivate = (u: User) => {
-    upsertUser({ ...u, isActive: !u.isActive, inRotation: u.isActive ? false : u.inRotation });
+    void upsertUser({ ...u, isActive: !u.isActive, inRotation: u.isActive ? false : u.inRotation });
     if (u.isActive) toast("Open leads return to Admin for reassignment");
+  };
+
+  const save = async () => {
+    const name = form.name.trim();
+    const email = form.email.trim();
+    const phone = form.phone.trim();
+    if (!name || !email) return;
+    setSaving(true);
+    try {
+      if (editing) {
+        await upsertUser({
+          ...editing,
+          name,
+          email,
+          phone,
+          ...(form.password.trim() ? { password: form.password.trim() } : {}),
+        });
+      } else {
+        await upsertUser({
+          name,
+          email,
+          phone,
+          password: form.password.trim() || "ChangeMe123!",
+        });
+      }
+      closeModal();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not save user");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -30,7 +80,7 @@ export default function UsersPage() {
       <PageHeader
         title="Users"
         subtitle="Two roles: Admin and Salesperson. Export is admin only. New salespeople start with every toggle off. Deactivating a user returns open leads to Admin."
-        actions={<Button onClick={() => setOpen(true)}>Add salesperson</Button>}
+        actions={<Button onClick={openCreate}>Add salesperson</Button>}
       />
       <div className="space-y-3">
         {state.users.map((u) => (
@@ -40,12 +90,18 @@ export default function UsersPage() {
                 <Avatar initials={u.initials} />
                 <div>
                   <p className="font-semibold">{u.name}</p>
-                  <p className="text-sm text-[var(--muted)]">{u.email} · {u.phone}</p>
+                  <p className="text-sm text-[var(--muted)]">
+                    {u.email}
+                    {u.phone ? ` · ${u.phone}` : ""}
+                  </p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
                 <Badge>{u.role}</Badge>
                 <Badge color={u.isActive ? "#16A34A" : "#c45c5c"}>{u.isActive ? "Active" : "Inactive"}</Badge>
+                <Button size="sm" variant="outline" onClick={() => openEdit(u)}>
+                  Edit
+                </Button>
                 {u.role !== "admin" ? (
                   <Button size="sm" variant="outline" onClick={() => deactivate(u)}>
                     {u.isActive ? "Deactivate" : "Reactivate"}
@@ -61,7 +117,7 @@ export default function UsersPage() {
                       type="checkbox"
                       checked={u.permissions[t.key]}
                       onChange={(e) =>
-                        upsertUser({
+                        void upsertUser({
                           ...u,
                           permissions: { ...u.permissions, [t.key]: e.target.checked },
                         })
@@ -77,26 +133,43 @@ export default function UsersPage() {
           </Card>
         ))}
       </div>
-      <Modal open={open} title="Add salesperson" onClose={() => setOpen(false)}>
+      <Modal open={open} title={editing ? "Edit user" : "Add salesperson"} onClose={closeModal}>
         <div className="grid gap-3">
-          <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="Email"><Input value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-          <Field label="Phone"><Input value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
-          <Field label="Temporary password">
-            <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Min 8 characters" />
+          <Field label="Name">
+            <Input
+              value={form.name}
+              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              autoComplete="name"
+            />
           </Field>
-          <Button
-            onClick={() => {
-              upsertUser({ name, email, phone, password: password || "ChangeMe123!" });
-              setOpen(false);
-              setName("");
-              setEmail("");
-              setPhone("");
-              setPassword("");
-            }}
-            disabled={!name || !email}
-          >
-            Create
+          <Field label="Email">
+            <Input
+              type="email"
+              value={form.email}
+              onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+              autoComplete="email"
+            />
+          </Field>
+          <Field label="Mobile">
+            <Input
+              type="tel"
+              value={form.phone}
+              onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+              autoComplete="tel"
+              placeholder="+91 …"
+            />
+          </Field>
+          <Field label={editing ? "New password (optional)" : "Temporary password"}>
+            <Input
+              type="password"
+              value={form.password}
+              onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+              placeholder={editing ? "Leave blank to keep current" : "Min 8 characters"}
+              autoComplete="new-password"
+            />
+          </Field>
+          <Button onClick={() => void save()} disabled={!form.name.trim() || !form.email.trim() || saving}>
+            {saving ? "Saving…" : editing ? "Save changes" : "Create"}
           </Button>
         </div>
       </Modal>

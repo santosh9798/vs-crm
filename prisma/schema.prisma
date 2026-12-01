@@ -185,6 +185,7 @@ model Lead {
   duplicates       Lead[]        @relation("LeadDuplicates")
   followupsDisabled Boolean      @default(false)
   unsubscribed     Boolean       @default(false)
+  emailRepliedAt   DateTime?
   message          String        @default("")
   deletedAt        DateTime?
   createdAt        DateTime      @default(now())
@@ -352,17 +353,24 @@ model EmailTemplate {
 }
 
 model EmailJob {
-  id         String         @id @default(cuid())
-  leadId     String
-  lead       Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  templateId String
-  template   EmailTemplate  @relation(fields: [templateId], references: [id])
-  toEmail    String
-  scheduledAt DateTime
-  sentAt     DateTime?
-  status     EmailJobStatus @default(scheduled)
-  attempts   Int            @default(0)
-  response   String         @default("")
+  id             String         @id @default(cuid())
+  leadId         String
+  lead           Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  templateId     String
+  template       EmailTemplate  @relation(fields: [templateId], references: [id])
+  quotationId    String?
+  quotation      Quotation?     @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  toEmail        String
+  scheduledAt    DateTime
+  sentAt         DateTime?
+  status         EmailJobStatus @default(scheduled)
+  attempts       Int            @default(0)
+  response       String         @default("")
+  inReplyTo      String         @default("")
+  messageSubject String         @default("")
+
+  @@index([status, scheduledAt])
+  @@index([quotationId])
 }
 
 model EmailUnsubscribe {
@@ -384,6 +392,7 @@ model Quotation {
   sentAt      DateTime?
   createdAt   DateTime        @default(now())
   items       QuotationItem[]
+  emailJobs   EmailJob[]
 }
 
 model QuotationItem {

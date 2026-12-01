@@ -56,6 +56,7 @@ export type Lead = {
   duplicateOfId: string | null;
   followupsDisabled: boolean;
   unsubscribed: boolean;
+  emailRepliedAt: string | null;
   createdAt: string;
   message: string;
   original: {
@@ -122,13 +123,23 @@ export type EmailJob = {
   id: string;
   leadId: string;
   templateId: string;
+  quotationId?: string | null;
   to: string;
   scheduledAt: string;
   sentAt: string | null;
   status: EmailJobStatus;
   attempts: number;
   response: string;
+  inReplyTo?: string;
+  messageSubject?: string;
 };
+
+export type {
+  FollowupPhase,
+  QuotationFollowupConfig,
+  StageFollowupConfig,
+  StageFollowupRule,
+} from "@/lib/quotation-followups-shared";
 
 export type QuotationStatus = "draft" | "sent" | "failed";
 

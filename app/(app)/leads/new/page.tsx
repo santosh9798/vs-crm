@@ -148,6 +148,7 @@ export default function NewLeadPage() {
         createdByType: "user",
         followupsDisabled: false,
         unsubscribed: false,
+        emailRepliedAt: null,
         message,
         original: { raw: { name, mobile, email, message, entered_by: "CRM form" } },
         customValues: {

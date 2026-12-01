@@ -52,10 +52,11 @@ function countKpis(leads: Lead[]) {
     new: count("st_new"),
     active: count("st_active"),
     interested: count("st_interested"),
-    followup: count("st_followup"),
+    activeRnr: count("st_active_rnr"),
     booking: count("st_booking"),
     converted: count("st_converted"),
     lost: count("st_lost"),
+    irrelevant: count("st_irrelevant"),
     duplicates: leads.filter((l) => l.duplicateOfId).length,
   };
 }

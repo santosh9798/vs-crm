@@ -79,7 +79,15 @@ export default function LeadDetailPage() {
         detail: formatInr(q.totalAmount),
       }),
     );
-    emails.forEach((e) => items.push({ at: e.sentAt ?? e.scheduledAt, title: `Email ${e.status}`, detail: e.to }));
+    emails.forEach((e) => {
+      const followup =
+        e.templateId.startsWith("et_sf_") || e.templateId.startsWith("et_qf_");
+      items.push({
+        at: e.sentAt ?? e.scheduledAt,
+        title: followup ? `Follow-up ${e.status}` : `Email ${e.status}`,
+        detail: [e.to, e.messageSubject, e.response].filter(Boolean).join(" · "),
+      });
+    });
     return items.sort((a, b) => (a.at < b.at ? 1 : -1));
   }, [lead, notes, activities, quotes, emails, users, stages, state.stageHistory, id]);
 
@@ -260,6 +268,21 @@ export default function LeadDetailPage() {
               />
               Disable automated follow-ups for this lead
             </label>
+            <label className="mt-2 flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={Boolean(lead.emailRepliedAt)}
+                onChange={(e) => {
+                  const next = e.target.checked ? new Date().toISOString() : null;
+                  updateLead(lead.id, { emailRepliedAt: next });
+                  toast(e.target.checked ? "Marked as replied — follow-ups stopped" : "Cleared replied — new quotes can schedule follow-ups again");
+                }}
+              />
+              Lead replied (stop quotation follow-ups)
+            </label>
+            {lead.emailRepliedAt ? (
+              <p className="mt-1 text-xs text-[var(--muted)]">Marked replied {formatDateTime(lead.emailRepliedAt)}. Automatic inbox detection comes later.</p>
+            ) : null}
 
             <div className="mt-6 grid gap-8 lg:grid-cols-2">
               {groups.map((g) => (

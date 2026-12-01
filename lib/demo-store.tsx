@@ -11,6 +11,7 @@ import {
 } from "react";
 import type { AppState } from "@/lib/bootstrap";
 import { defaultQuotationCopy, type QuotationCopy } from "@/lib/quotation-copy";
+import { defaultFollowupConfig, type StageFollowupConfig } from "@/lib/quotation-followups-shared";
 import type {
   ActivityStatus,
   ActivityType,
@@ -88,6 +89,8 @@ type DemoContextValue = {
   upsertUser: (user: Partial<User> & { name: string; email: string; password?: string }) => Promise<void>;
   setAssignmentShares: (shares: AssignmentShare[]) => Promise<void>;
   upsertTemplate: (t: EmailTemplate) => Promise<void>;
+  updateFollowupConfig: (config: StageFollowupConfig) => Promise<void>;
+  sendFollowupTest: (templateId: string, toEmail?: string) => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   updateQuotationCopy: (copy: QuotationCopy) => Promise<void>;
   reprocessEvent: (id: string, opts?: { silent?: boolean }) => Promise<boolean>;
@@ -121,6 +124,7 @@ const emptyState = (): DemoState => ({
     meta: { verifyToken: "", appSecret: "", pageAccessToken: "", pageId: "" },
   },
   quotationCopy: defaultQuotationCopy(),
+  quotationFollowups: defaultFollowupConfig(),
   sessionUserId: null,
 });
 
@@ -486,6 +490,22 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [act, toast],
   );
 
+  const updateFollowupConfig = useCallback(
+    async (config: StageFollowupConfig) => {
+      await act("followups.config", config as unknown as Record<string, unknown>);
+      toast(config.enabled ? "Follow-up emails saved (on)" : "Follow-up emails saved (off)");
+    },
+    [act, toast],
+  );
+
+  const sendFollowupTest = useCallback(
+    async (templateId: string, toEmail?: string) => {
+      const data = await act("followups.testSend", { templateId, toEmail });
+      toast(`Test email sent to ${String(data.to ?? toEmail ?? "your inbox")}`);
+    },
+    [act, toast],
+  );
+
   const updateQuotationCopy = useCallback(
     async (copy: QuotationCopy) => {
       await act("quotationCopy.update", copy as unknown as Record<string, unknown>);
@@ -563,6 +583,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     upsertUser,
     setAssignmentShares,
     upsertTemplate,
+    updateFollowupConfig,
+    sendFollowupTest,
     updateQuotationCopy,
     updateSettings,
     reprocessEvent,

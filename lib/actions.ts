@@ -11,6 +11,14 @@ import { sendMail } from "@/lib/mail";
 import { sendQuotationMail } from "@/lib/quotation-send";
 import { normalizeEmails } from "@/lib/quotation-cc";
 import { normalizeQuotationCopy } from "@/lib/quotation-copy";
+import {
+  cancelScheduledFollowups,
+  onLeadStageChanged,
+  saveFollowupConfig,
+  sendTestFollowupEmail,
+  sendWelcomeEmail,
+} from "@/lib/quotation-followups";
+import type { StageFollowupConfig } from "@/lib/quotation-followups-shared";
 import { encodeQuoteOptions, parseQuoteOptions, type QuoteOptions } from "@/lib/quotation-view";
 import { cleanGroupName, inactiveFieldGroupsFrom } from "@/lib/field-groups";
 import { isBuiltinSource } from "@/lib/sources";
@@ -83,6 +91,13 @@ export async function runAction(user: User, type: string, payload: Record<string
         original: { raw: (payload.original as { raw: Record<string, string> })?.raw ?? {} },
         customValues: (payload.customValues as Record<string, string | number | boolean | null>) ?? {},
       });
+      if (!created.duplicate) {
+        try {
+          await sendWelcomeEmail(created.lead.id);
+        } catch {
+          /* lead saved; welcome can be retried later */
+        }
+      }
       return { leadId: created.lead.id, duplicate: created.duplicate };
     }
     case "lead.duplicateCheck": {
@@ -97,6 +112,12 @@ export async function runAction(user: User, type: string, payload: Record<string
       if (patch.assignedTo && patch.assignedTo !== lead.assignedToId) {
         if (!isAdmin(user) && !can(user, "reassign_leads")) throw new Error("Cannot reassign");
       }
+      const repliedPatch =
+        patch.emailRepliedAt === null
+          ? { emailRepliedAt: null }
+          : typeof patch.emailRepliedAt === "string"
+            ? { emailRepliedAt: new Date(patch.emailRepliedAt) }
+            : {};
       await prisma.$transaction(async (tx) => {
         await tx.lead.update({
           where: { id },
@@ -111,6 +132,7 @@ export async function runAction(user: User, type: string, payload: Record<string
             assignedToId: patch.assignedTo ?? undefined,
             followupsDisabled: patch.followupsDisabled ?? undefined,
             unsubscribed: patch.unsubscribed ?? undefined,
+            ...repliedPatch,
             source,
           },
         });
@@ -146,6 +168,35 @@ export async function runAction(user: User, type: string, payload: Record<string
           });
         }
       });
+
+      const nextStageId = patch.stageId ?? lead.stageId;
+      const nextStage = await prisma.leadStage.findUnique({ where: { id: nextStageId } });
+      const stopFollowups =
+        patch.followupsDisabled === true ||
+        patch.unsubscribed === true ||
+        typeof patch.emailRepliedAt === "string" ||
+        nextStage?.kind === "converted" ||
+        nextStage?.kind === "lost";
+      if (stopFollowups) {
+        const reason = patch.emailRepliedAt
+          ? "Lead replied"
+          : patch.followupsDisabled
+            ? "Follow-ups disabled"
+            : patch.unsubscribed
+              ? "Unsubscribed"
+              : nextStage?.kind === "converted"
+                ? "Lead converted"
+                : nextStage?.kind === "lost"
+                  ? "Lead lost"
+                  : "cancelled";
+        await cancelScheduledFollowups(id, reason);
+      } else if (patch.stageId && patch.stageId !== lead.stageId) {
+        try {
+          await onLeadStageChanged(id, patch.stageId);
+        } catch {
+          /* stage saved; schedule can retry on next bootstrap */
+        }
+      }
       return { ok: true };
     }
     case "note.create": {
@@ -504,18 +555,28 @@ export async function runAction(user: User, type: string, payload: Record<string
     case "user.upsert": {
       if (!isAdmin(user)) throw new Error("Admin only");
       const input = payload as Partial<User> & { name: string; email: string; password?: string };
+      const name = String(input.name ?? "").trim();
+      const email = String(input.email ?? "").trim().toLowerCase();
+      const phone = String(input.phone ?? "").trim();
+      if (!name) throw new Error("Name is required");
+      if (!email) throw new Error("Email is required");
       if (input.id) {
         const existing = await prisma.user.findUnique({ where: { id: input.id } });
         if (!existing) throw new Error("User not found");
+        const emailTaken = await prisma.user.findFirst({
+          where: { email, NOT: { id: input.id } },
+          select: { id: true },
+        });
+        if (emailTaken) throw new Error("Another user already has this email");
         const deactivating = existing.isActive && input.isActive === false;
         await prisma.$transaction(async (tx) => {
           await tx.user.update({
             where: { id: input.id },
             data: {
-              name: input.name,
-              email: input.email,
-              phone: input.phone,
-              initials: initialsOf(input.name),
+              name,
+              email,
+              phone,
+              initials: initialsOf(name),
               isActive: input.isActive,
               inRotation: input.inRotation,
               ...(input.password ? { passwordHash: hashSync(input.password, 12) } : {}),
@@ -555,13 +616,18 @@ export async function runAction(user: User, type: string, payload: Record<string
           }
         });
       } else {
+        const emailTaken = await prisma.user.findFirst({
+          where: { email },
+          select: { id: true },
+        });
+        if (emailTaken) throw new Error("Another user already has this email");
         const password = input.password?.trim() || "ChangeMe123!";
         await prisma.user.create({
           data: {
-            name: input.name,
-            email: input.email,
-            phone: input.phone ?? "",
-            initials: initialsOf(input.name),
+            name,
+            email,
+            phone,
+            initials: initialsOf(name),
             role: "salesperson",
             passwordHash: hashSync(password, 12),
             permissions: { create: {} },
@@ -612,6 +678,24 @@ export async function runAction(user: User, type: string, payload: Record<string
         },
       });
       return { ok: true };
+    }
+    case "followups.config": {
+      if (!isAdmin(user)) throw new Error("Admin only");
+      const config = await saveFollowupConfig(payload as StageFollowupConfig);
+      return { config };
+    }
+    case "followups.testSend": {
+      if (!isAdmin(user)) throw new Error("Admin only");
+      const templateId = String(payload.templateId ?? "").trim();
+      if (!templateId) throw new Error("Choose a template to test");
+      const toEmail = String(payload.toEmail ?? user.email).trim() || user.email;
+      const result = await sendTestFollowupEmail({
+        templateId,
+        toEmail,
+        salespersonName: user.name,
+        salespersonPhone: user.phone,
+      });
+      return result;
     }
     case "quotationCopy.update": {
       if (!isAdmin(user)) throw new Error("Admin only");

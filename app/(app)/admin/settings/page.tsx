@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AdminGate } from "@/components/admin-gate";
 import { loadCatalog } from "@/lib/catalog";
-import { Button, Card, Field, Input, PageHeader } from "@/components/ui";
+import { Badge, Button, Card, Field, Input, PageHeader } from "@/components/ui";
 import { useDemo } from "@/lib/demo-store";
 
 export default function SettingsPage() {
-  const { state, updateSettings, updatePassword, toast, testSmtp } = useDemo();
+  const { state, updateSettings, updatePassword, updateFollowupConfig, toast, testSmtp } = useDemo();
   const [companyName, setCompanyName] = useState(state.settings.companyName);
   const [catalogApiUrl, setCatalogApiUrl] = useState(state.settings.catalogApiUrl);
   const [catalogApiKey, setCatalogApiKey] = useState(state.settings.catalogApiKey);
@@ -16,11 +16,44 @@ export default function SettingsPage() {
   const [pw2, setPw2] = useState("");
   const [testing, setTesting] = useState(false);
   const [smtpTesting, setSmtpTesting] = useState(false);
+  const [followupsOn, setFollowupsOn] = useState(state.quotationFollowups.enabled);
+  const [savingFollowups, setSavingFollowups] = useState(false);
+
+  useEffect(() => {
+    setFollowupsOn(state.quotationFollowups.enabled);
+  }, [state.quotationFollowups.enabled]);
+
+  const toggleFollowups = async () => {
+    const next = !followupsOn;
+    setSavingFollowups(true);
+    try {
+      await updateFollowupConfig({ ...state.quotationFollowups, enabled: next });
+      setFollowupsOn(next);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not update follow-ups", "err");
+    } finally {
+      setSavingFollowups(false);
+    }
+  };
 
   return (
     <AdminGate>
       <PageHeader title="Settings" subtitle="Company mailbox, catalog API and your password. SMTP password is stored encrypted." />
       <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">Follow-up emails</h2>
+            <Badge color={followupsOn ? "#16A34A" : "#6B7280"}>{followupsOn ? "On" : "Off"}</Badge>
+          </div>
+          <p className="text-sm text-[var(--muted)]">
+            Global switch for automated mail. Welcome goes only to new leads when they are created. Stage follow-ups
+            go to any lead (including existing) when sales moves the stage. Schedule and copy are under Email
+            templates.
+          </p>
+          <Button className="mt-4" variant="outline" disabled={savingFollowups} onClick={() => void toggleFollowups()}>
+            {savingFollowups ? "Saving…" : followupsOn ? "Disable follow-up emails" : "Enable follow-up emails"}
+          </Button>
+        </Card>
         <Card>
           <h2 className="mb-3 font-semibold">Company</h2>
           <Field label="Company name">

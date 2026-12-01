@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { ensureCustomFieldPosition } from "@/lib/ensure-custom-field-position";
+import { ensureFollowupSchema } from "@/lib/ensure-followups";
 import { ensureLiveSchema } from "@/lib/ensure-live-schema";
 import { inactiveFieldGroupsFrom } from "@/lib/field-groups";
 import { ensureQuotationItemState } from "@/lib/ensure-quotation-state";
@@ -9,6 +10,8 @@ import { decryptSecret } from "@/lib/crypto-secret";
 import { normalizeQuotationCopy, type QuotationCopy } from "@/lib/quotation-copy";
 import { customMap } from "@/lib/custom-values";
 import { requiredIso, toUiActivity, toUiSource } from "@/lib/map";
+import { deliverDueQuotationFollowups, loadFollowupConfig } from "@/lib/quotation-followups";
+import type { StageFollowupConfig } from "@/lib/quotation-followups-shared";
 import { displaySource } from "@/lib/sources";
 import { deliverDueTodoReminders } from "@/lib/todos";
 import type {
@@ -54,6 +57,7 @@ export type AppState = {
   incomingEvents: IncomingEvent[];
   settings: AppSettings;
   quotationCopy: QuotationCopy;
+  quotationFollowups: StageFollowupConfig;
 };
 
 function settingsFromJson(raw: unknown): AppSettings {
@@ -110,6 +114,7 @@ function mapLead(
     duplicateOfId: row.duplicateOfId,
     followupsDisabled: row.followupsDisabled,
     unsubscribed: row.unsubscribed,
+    emailRepliedAt: row.emailRepliedAt ? requiredIso(row.emailRepliedAt) : null,
     createdAt: requiredIso(row.createdAt),
     message: row.message,
     original: {
@@ -127,14 +132,16 @@ export async function loadAppState(user: User): Promise<AppState> {
   await ensureQuotationItemState();
   await ensureCustomFieldPosition();
   await ensureLiveSchema();
+  await ensureFollowupSchema();
   await deliverDueTodoReminders();
+  await deliverDueQuotationFollowups();
   const viewAll = canViewAllLeads(user);
   const leadWhere = viewAll
     ? { deletedAt: null }
     : { deletedAt: null, assignedToId: user.id };
 
   const taskWhere = user.role === "admin" ? {} : { ownerId: user.id };
-  const [users, stages, sources, fields, leads, notes, activities, stageHistory, todos, quotations, emailJobs, notifications, templates, shares, events, setting, quotationSetting, fieldGroupSetting] =
+  const [users, stages, sources, fields, leads, notes, activities, stageHistory, todos, quotations, emailJobs, notifications, templates, shares, events, setting, quotationSetting, fieldGroupSetting, quotationFollowups] =
     await Promise.all([
       prisma.user.findMany({ include: { permissions: true }, orderBy: { createdAt: "asc" } }),
       prisma.leadStage.findMany({ orderBy: { position: "asc" } }),
@@ -159,6 +166,7 @@ export async function loadAppState(user: User): Promise<AppState> {
       prisma.setting.findUnique({ where: { key: "app" } }),
       prisma.setting.findUnique({ where: { key: "quotation" } }),
       prisma.setting.findUnique({ where: { key: "fieldGroups" } }),
+      loadFollowupConfig(),
     ]);
 
   const mappedUsers: User[] = users.map(toUserDto);
@@ -260,12 +268,15 @@ export async function loadAppState(user: User): Promise<AppState> {
     id: e.id,
     leadId: e.leadId,
     templateId: e.templateId,
+    quotationId: e.quotationId,
     to: e.toEmail,
     scheduledAt: requiredIso(e.scheduledAt),
     sentAt: e.sentAt ? requiredIso(e.sentAt) : null,
     status: e.status,
     attempts: e.attempts,
     response: e.response,
+    inReplyTo: e.inReplyTo,
+    messageSubject: e.messageSubject,
   }));
   const mappedNotesNotifs: AppNotification[] = notifications.map((n) => ({
     id: n.id,
@@ -319,5 +330,6 @@ export async function loadAppState(user: User): Promise<AppState> {
     incomingEvents: mappedEvents,
     settings: settingsFromJson(setting?.value),
     quotationCopy: normalizeQuotationCopy(quotationSetting?.value),
+    quotationFollowups,
   };
 }

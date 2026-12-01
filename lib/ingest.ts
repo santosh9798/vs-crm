@@ -180,6 +180,14 @@ export async function processWebsiteEvent(eventId: string) {
       });
       return created;
     });
+    if (!lead.duplicateOfId) {
+      try {
+        const { sendWelcomeEmail } = await import("@/lib/quotation-followups");
+        await sendWelcomeEmail(lead.id);
+      } catch {
+        /* lead processed; welcome can retry later */
+      }
+    }
     return lead;
   } catch (err) {
     await prisma.incomingEvent.update({

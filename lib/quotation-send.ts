@@ -109,7 +109,14 @@ export async function sendQuotationMail(quotationId: string) {
     await prisma.$transaction([
       prisma.emailJob.update({
         where: { id: job.id },
-        data: { status: "sent", sentAt: new Date(), attempts: 1, response: info.messageId },
+        data: {
+          status: "sent",
+          sentAt: new Date(),
+          attempts: 1,
+          response: info.messageId,
+          quotationId: quote.id,
+          messageSubject: email.subject,
+        },
       }),
       prisma.quotation.update({
         where: { id: quote.id },
