@@ -91,12 +91,10 @@ export async function runAction(user: User, type: string, payload: Record<string
         original: { raw: (payload.original as { raw: Record<string, string> })?.raw ?? {} },
         customValues: (payload.customValues as Record<string, string | number | boolean | null>) ?? {},
       });
-      if (!created.duplicate) {
-        try {
-          await sendWelcomeEmail(created.lead.id);
-        } catch {
-          /* lead saved; welcome can be retried later */
-        }
+      try {
+        await sendWelcomeEmail(created.lead.id);
+      } catch {
+        /* lead saved; welcome can be retried later */
       }
       return { leadId: created.lead.id, duplicate: created.duplicate };
     }
@@ -706,6 +704,16 @@ export async function runAction(user: User, type: string, payload: Record<string
         salespersonName: user.name,
         salespersonPhone: user.phone,
       });
+      return result;
+    }
+    case "followups.sendWelcome": {
+      if (!isAdmin(user)) throw new Error("Admin only");
+      const leadId = String(payload.leadId ?? "").trim();
+      if (!leadId) throw new Error("Lead id required");
+      const result = await sendWelcomeEmail(leadId);
+      if (!result.sent) {
+        throw new Error(result.error || "Welcome was not sent (already sent, disabled, or missing email)");
+      }
       return result;
     }
     case "quotationCopy.update": {

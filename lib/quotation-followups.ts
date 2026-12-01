@@ -230,14 +230,15 @@ export async function sendWelcomeEmail(leadId: string) {
   if (!to) return { sent: false };
   if (lead.followupsDisabled || lead.unsubscribed || lead.emailRepliedAt) return { sent: false };
 
-  const existing = await prisma.emailJob.findFirst({
+  // Skip only if this inbox already got a welcome (duplicates with a new email still get one).
+  const alreadyWelcomed = await prisma.emailJob.findFirst({
     where: {
-      leadId,
-      templateId: config.welcomeTemplateId,
       status: { in: ["sent", "scheduled"] },
+      templateId: { in: [config.welcomeTemplateId, WELCOME_TEMPLATE_ID, "et_new"] },
+      OR: [{ leadId }, { toEmail: { equals: to, mode: "insensitive" } }],
     },
   });
-  if (existing) return { sent: false };
+  if (alreadyWelcomed) return { sent: false };
 
   const template = await prisma.emailTemplate.findUnique({ where: { id: config.welcomeTemplateId } });
   if (!template?.isActive) return { sent: false };
