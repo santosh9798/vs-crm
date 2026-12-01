@@ -60,9 +60,41 @@ async function apply() {
   await ensurePipelineStages();
 }
 
+function normalizeStageName(name: string) {
+  return name.trim().toLowerCase().replace(/[\s_/.-]+/g, "");
+}
+
+function isActiveRnrName(name: string) {
+  const n = normalizeStageName(name);
+  return n === "activernr" || n === "activeandrnr";
+}
+
+function isIrrelevantName(name: string) {
+  return normalizeStageName(name) === "irrelevant";
+}
+
+async function mergeDuplicateStages(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  tx: any,
+  canonicalId: string,
+  match: (name: string) => boolean,
+) {
+  const stages = (await tx.leadStage.findMany({
+    select: { id: true, name: true },
+  })) as { id: string; name: string }[];
+  const duplicates = stages.filter((row: { id: string; name: string }) => row.id !== canonicalId && match(row.name));
+  for (const dup of duplicates) {
+    await tx.lead.updateMany({ where: { stageId: dup.id }, data: { stageId: canonicalId } });
+    await tx.stageHistory.updateMany({ where: { fromStageId: dup.id }, data: { fromStageId: canonicalId } });
+    await tx.stageHistory.updateMany({ where: { toStageId: dup.id }, data: { toStageId: canonicalId } });
+    await tx.emailTemplate.updateMany({ where: { stageId: dup.id }, data: { stageId: canonicalId } });
+    await tx.leadStage.delete({ where: { id: dup.id } });
+  }
+}
+
 async function ensurePipelineStages() {
   const name = "20261201120000_stage_followup_pipeline";
-  const checksum = "stage_followup_pipeline_v1";
+  const checksum = "stage_followup_pipeline_v2_dedupe";
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(22165100)`;
 
@@ -90,6 +122,10 @@ async function ensurePipelineStages() {
         color: "#9CA3AF",
       },
     });
+
+    // Production sometimes already had manually created copies before ensure added the canonical ids.
+    await mergeDuplicateStages(tx, "st_active_rnr", isActiveRnrName);
+    await mergeDuplicateStages(tx, "st_irrelevant", isIrrelevantName);
 
     await tx.leadStage.update({
       where: { id: "st_new" },

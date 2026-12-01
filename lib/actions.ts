@@ -523,11 +523,22 @@ export async function runAction(user: User, type: string, payload: Record<string
           },
         });
       } else {
-        const count = await prisma.leadStage.count();
+        const name = stage.name.trim();
+        if (!name) throw new Error("Stage name is required");
+        const existing = await prisma.leadStage.findMany({ select: { id: true, name: true } });
+        if (
+          existing.some(
+            (row) => row.name.trim().toLowerCase().replace(/[\s_/.-]+/g, "") ===
+              name.toLowerCase().replace(/[\s_/.-]+/g, ""),
+          )
+        ) {
+          throw new Error("A stage with this name already exists");
+        }
+        const count = existing.length;
         await prisma.leadStage.create({
           data: {
-            id: `st_${slugify(stage.name)}_${Date.now().toString(36)}`,
-            name: stage.name,
+            id: `st_${slugify(name)}_${Date.now().toString(36)}`,
+            name,
             position: count + 1,
             kind: (stage.kind as StageKind) ?? "open",
             color: stage.color ?? "#64748B",
