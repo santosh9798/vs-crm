@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { QuotationDocument } from "@/components/quotation-document";
 import { Button } from "@/components/ui";
-import type { QuotationCopy } from "@/lib/quotation-copy";
+import type { QuotationCaService, QuotationCopy } from "@/lib/quotation-copy";
 import { letterHtmlFromCopy, sanitizeLetterHtml, splitLetter } from "@/lib/quotation-letter";
 import type { VoPlanKind } from "@/lib/catalog";
 import type { CatalogSpace } from "@/lib/types";
@@ -36,6 +36,7 @@ export function QuotationLetterEditor({
   includeCa,
   discounts,
   showTotals,
+  caServices,
 }: {
   editable: boolean;
   copy: QuotationCopy;
@@ -49,6 +50,7 @@ export function QuotationLetterEditor({
   includeCa?: boolean;
   discounts?: Record<string, number>;
   showTotals?: boolean;
+  caServices?: QuotationCaService[];
 }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -135,6 +137,7 @@ export function QuotationLetterEditor({
         discounts={discounts}
         showTotals={showTotals}
         copy={copy}
+        caServices={caServices}
         editing={editing}
         beforeRef={beforeRef}
         afterRef={afterRef}

@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { useDemo } from "@/lib/demo-store";
 import { quotationEmailCardHtml } from "@/lib/quotation-email";
-import type { QuotationCopy } from "@/lib/quotation-copy";
+import type { QuotationCaService, QuotationCopy } from "@/lib/quotation-copy";
 import type { VoPlanKind } from "@/lib/catalog";
 import type { CatalogSpace } from "@/lib/types";
 
@@ -23,6 +23,7 @@ export function QuotationDocument({
   discounts,
   showTotals = true,
   copy,
+  caServices,
   editing = false,
   beforeRef,
   afterRef,
@@ -36,6 +37,7 @@ export function QuotationDocument({
   discounts?: Record<string, number>;
   showTotals?: boolean;
   copy?: QuotationCopy;
+  caServices?: QuotationCaService[];
   editing?: boolean;
   beforeRef?: RefObject<HTMLDivElement | null>;
   afterRef?: RefObject<HTMLDivElement | null>;
@@ -59,6 +61,7 @@ export function QuotationDocument({
     discounts,
     showTotals,
     copy,
+    caServices,
     opening,
     signatureName: currentUser?.name ?? "",
     signaturePhone: currentUser?.phone ?? "",

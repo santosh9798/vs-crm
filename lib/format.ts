@@ -26,6 +26,11 @@ export function withGst(amount: number) {
   return Math.round(amount * (1 + GST_RATE));
 }
 
+export function gstOf(amount: number) {
+  const net = Math.max(0, Math.round(amount));
+  return withGst(net) - net;
+}
+
 export function formatInrNumber(amount: number) {
   return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(amount);
 }

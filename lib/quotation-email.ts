@@ -1,6 +1,7 @@
-import { QUOTATION_LOGO, defaultQuotationCopy, type QuotationCopy } from "@/lib/quotation-copy";
+import { caServicesFromItems } from "@/lib/quotation-ca";
+import { QUOTATION_LOGO, defaultQuotationCopy, type QuotationCaService, type QuotationCopy } from "@/lib/quotation-copy";
 import { voPlanLabel, type VoPlanKind } from "@/lib/catalog";
-import { formatInrNumber } from "@/lib/format";
+import { formatInrNumber, gstOf } from "@/lib/format";
 import { appliedDiscount, linePayable } from "@/lib/quotation-discount";
 import { paymentLinkFromLetter, splitLetter } from "@/lib/quotation-letter";
 import { quotationPlainText } from "@/lib/quotation-text";
@@ -76,12 +77,13 @@ function pricingTable(spaces: QuoteSpace[], paymentLink: string, discounts?: Rec
     const price = space.plans[0]?.price ?? 0;
     const discount = appliedDiscount(price, space.id ? discounts?.[space.id] : 0);
     const payable = linePayable(price, space.id ? discounts?.[space.id] : 0);
+    const gst = gstOf(price - discount);
     const place = [space.city, space.state].filter(Boolean).join(", ") || "—";
     const bg = index % 2 === 0 ? "#ffffff" : "#f7f8fa";
     const listing = space.listingUrl
       ? `<a href="${esc(space.listingUrl)}" style="font-family:${FONT};font-size:11px;color:${GREEN};text-decoration:none">View listing</a>`
       : "";
-    return { payable, html: `<tr>
+    return { payable, gst, html: `<tr>
       <td bgcolor="${bg}" valign="top" style="padding:11px 10px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:12px;color:${MUTED}">${index + 1}</td>
       <td bgcolor="${bg}" valign="top" style="padding:11px 10px;border-bottom:1px solid ${LINE}">
         <p style="margin:0;font-family:${FONT};font-size:13px;font-weight:700;line-height:1.35;color:${NAVY}">${esc(space.location || space.name)}</p>
@@ -89,11 +91,13 @@ function pricingTable(spaces: QuoteSpace[], paymentLink: string, discounts?: Rec
         ${listing}
       </td>
       <td bgcolor="${bg}" valign="middle" align="right" style="padding:11px 10px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:13px;color:${INK};white-space:nowrap">₹${formatInrNumber(price)}${discount ? `<br><span style="font-size:11px;color:#8a5a12">Discount ₹${formatInrNumber(discount)}</span>` : ""}</td>
+      <td bgcolor="${bg}" valign="middle" align="right" style="padding:11px 10px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:13px;color:${INK};white-space:nowrap">₹${formatInrNumber(gst)}</td>
       <td bgcolor="${bg}" valign="middle" align="right" style="padding:11px 10px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:13px;font-weight:700;color:${NAVY};white-space:nowrap">₹${formatInrNumber(payable)}</td>
       <td bgcolor="${bg}" valign="middle" align="right" style="padding:8px 10px;border-bottom:1px solid ${LINE};white-space:nowrap">${payButton(paymentLink)}</td>
     </tr>` };
   });
   const subtotal = rows.reduce((sum, row) => sum + row.payable, 0);
+  const gstTotal = rows.reduce((sum, row) => sum + row.gst, 0);
   const body = rows.map((row) => row.html).join("");
 
   return {
@@ -102,12 +106,14 @@ function pricingTable(spaces: QuoteSpace[], paymentLink: string, discounts?: Rec
       ${headCell("#", "left", "28")}
       ${headCell("Location")}
       ${headCell("11 months", "right", "88")}
+      ${headCell("GST", "right", "72")}
       ${headCell("Payable", "right", "96")}
       ${headCell("Pay", "right", "96")}
     </tr>
     ${body}
     ${showTotals ? `<tr>
       <td colspan="3" bgcolor="${SOFT}" align="right" style="padding:10px;border-top:1px solid ${LINE};font-family:${FONT};font-size:12px;font-weight:700;color:${NAVY}">Subtotal</td>
+      <td bgcolor="${SOFT}" align="right" style="padding:10px;border-top:1px solid ${LINE};font-family:${FONT};font-size:13px;font-weight:700;color:${NAVY};white-space:nowrap">₹${formatInrNumber(gstTotal)}</td>
       <td bgcolor="${SOFT}" align="right" style="padding:10px;border-top:1px solid ${LINE};font-family:${FONT};font-size:13px;font-weight:700;color:${NAVY};white-space:nowrap">₹${formatInrNumber(subtotal)}</td>
       <td bgcolor="${SOFT}" style="border-top:1px solid ${LINE}"></td>
     </tr>` : ""}
@@ -117,8 +123,12 @@ function pricingTable(spaces: QuoteSpace[], paymentLink: string, discounts?: Rec
 }
 
 function caTable(rows: { id: string; name: string; description: string; price: number; discount: number }[], showTotals = true) {
-  const priced = rows.map((service) => ({ ...service, payable: linePayable(service.price, service.discount) }));
+  const priced = rows.map((service) => {
+    const payable = linePayable(service.price, service.discount);
+    return { ...service, payable, gst: gstOf(service.price - service.discount) };
+  });
   const subtotal = priced.reduce((sum, service) => sum + service.payable, 0);
+  const gstTotal = priced.reduce((sum, service) => sum + service.gst, 0);
   const body = priced.map((service, index) => {
     const bg = index % 2 === 0 ? "#ffffff" : "#f7f8fa";
     return `<tr>
@@ -127,6 +137,7 @@ function caTable(rows: { id: string; name: string; description: string; price: n
         <p style="margin:3px 0 0;font-family:${FONT};font-size:12px;line-height:1.45;color:${MUTED}">${esc(service.description)}</p>
       </td>
       <td bgcolor="${bg}" valign="middle" align="right" style="padding:10px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:13px;color:${INK};white-space:nowrap">₹${formatInrNumber(service.price)}${service.discount ? `<br><span style="font-size:11px;color:#8a5a12">Discount ₹${formatInrNumber(service.discount)}</span>` : ""}</td>
+      <td bgcolor="${bg}" valign="middle" align="right" style="padding:10px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:13px;color:${INK};white-space:nowrap">₹${formatInrNumber(service.gst)}</td>
       <td bgcolor="${bg}" valign="middle" align="right" style="padding:10px;border-bottom:1px solid ${LINE};font-family:${FONT};font-size:13px;font-weight:700;color:${NAVY};white-space:nowrap">₹${formatInrNumber(service.payable)}</td>
     </tr>`;
   }).join("");
@@ -135,11 +146,13 @@ function caTable(rows: { id: string; name: string; description: string; price: n
     <tr>
       ${headCell("Service")}
       ${headCell("Fee", "right", "88")}
+      ${headCell("GST", "right", "72")}
       ${headCell("Payable", "right", "96")}
     </tr>
     ${body}
     ${showTotals ? `<tr>
       <td colspan="2" bgcolor="${SOFT}" align="right" style="padding:10px;border-top:1px solid ${LINE};font-family:${FONT};font-size:12px;font-weight:700;color:${NAVY}">Subtotal</td>
+      <td bgcolor="${SOFT}" align="right" style="padding:10px;border-top:1px solid ${LINE};font-family:${FONT};font-size:13px;font-weight:700;color:${NAVY};white-space:nowrap">₹${formatInrNumber(gstTotal)}</td>
       <td bgcolor="${SOFT}" align="right" style="padding:10px;border-top:1px solid ${LINE};font-family:${FONT};font-size:13px;font-weight:700;color:${NAVY};white-space:nowrap">₹${formatInrNumber(subtotal)}</td>
     </tr>` : ""}
   </table>`,
@@ -177,6 +190,7 @@ export function quotationEmailCardHtml({
   discounts,
   showTotals = true,
   copy = defaultQuotationCopy(),
+  caServices,
   opening = "",
   signatureName = "",
   signaturePhone = "",
@@ -192,6 +206,7 @@ export function quotationEmailCardHtml({
   discounts?: Record<string, number>;
   showTotals?: boolean;
   copy?: QuotationCopy;
+  caServices?: QuotationCaService[];
   opening?: string;
   signatureName?: string;
   signaturePhone?: string;
@@ -199,8 +214,9 @@ export function quotationEmailCardHtml({
   forceLetter?: boolean;
 }) {
   const showCa = includeCa !== false;
-  const cas = showCa ? copy.caServices.filter((service) => caIds.includes(service.id)) : [];
-  const caRows = cas.length ? cas : showCa ? copy.caServices : [];
+  const catalog = caServices?.length ? caServices : copy.caServices;
+  const cas = showCa ? catalog.filter((service) => caIds.includes(service.id)) : [];
+  const caRows = cas.length ? cas : showCa ? catalog : [];
   const useLetter = forceLetter || Boolean(copy.letterHtml);
   const letter = useLetter ? splitLetter(copy.letterHtml || "") : null;
   const payLink = letter ? paymentLinkFromLetter(copy.letterHtml ?? "", copy.bank.paymentLink) : copy.bank.paymentLink;
@@ -361,6 +377,7 @@ export function buildQuotationEmail({
 }) {
   const spaces = spacesFromItems(items);
   const caIds = items.filter((item) => item.kind === "ca").map((item) => item.spaceId || item.id);
+  const storedCa = caServicesFromItems(items);
   const filledBody = fill(templateBody, vars).trim();
   const card = quotationEmailCardHtml({
     leadName,
@@ -372,6 +389,7 @@ export function buildQuotationEmail({
     discounts: options.discounts,
     showTotals: options.showTotals,
     copy,
+    caServices: storedCa,
     opening: filledBody,
     signatureName: vars.salesperson_name,
     signaturePhone: vars.salesperson_phone,
@@ -400,6 +418,7 @@ export function buildQuotationEmail({
     discounts: options.discounts,
     showTotals: options.showTotals,
     copy,
+    caServices: storedCa,
   })}`;
 
   return {

@@ -1,4 +1,5 @@
 import type { VoPlanKind } from "@/lib/catalog";
+import { caServicesFromItems } from "@/lib/quotation-ca";
 import { cleanDiscounts } from "@/lib/quotation-discount";
 import type { CatalogSpace, Quotation, QuotationItem } from "@/lib/types";
 
@@ -85,6 +86,7 @@ export function documentPropsFromQuotation(quote: Quotation, leadName?: string) 
     planKind: planKindFromLabel(inferredPlan),
     includeCa: quote.items.some((item) => item.kind === "ca"),
   });
+  const caServices = caServicesFromItems(quote.items);
   return {
     leadName,
     stateName: options.stateName,
@@ -94,5 +96,6 @@ export function documentPropsFromQuotation(quote: Quotation, leadName?: string) 
     includeCa: options.includeCa,
     discounts: options.discounts,
     showTotals: options.showTotals,
+    ...(caServices.length ? { caServices } : {}),
   };
 }

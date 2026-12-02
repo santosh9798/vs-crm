@@ -8,6 +8,7 @@ import { quotationPlainText } from "@/components/quotation-document";
 import { QuotationLetterEditor } from "@/components/quotation-letter-editor";
 import { useDemo } from "@/lib/demo-store";
 import { formatInr, withGst } from "@/lib/format";
+import { isCompanyIncorporation, isGstRegistration, priceCaServices } from "@/lib/quotation-ca";
 import { appliedDiscount, linePayable } from "@/lib/quotation-discount";
 import { Button, Card, Field, Input, PageHeader, Select, cn } from "@/components/ui";
 import type { CatalogSpace, QuotationItem } from "@/lib/types";
@@ -109,6 +110,7 @@ function Wizard() {
   const [emailOpen, setEmailOpen] = useState(false);
   const [discountInputs, setDiscountInputs] = useState<Record<string, string>>({});
   const [showTotals, setShowTotals] = useState(true);
+  const [incorpInput, setIncorpInput] = useState<string | null>(null);
 
   useEffect(() => {
     const url = state.settings.catalogApiUrl.trim();
@@ -229,10 +231,17 @@ function Wizard() {
   const selectVisible = () => setSpaceIds((ids) => [...new Set([...ids, ...visibleSpaces.map((s) => s.id)])]);
   const clearSpaces = () => setSpaceIds([]);
 
+  const listingCount = selectedSpaces.length;
+  const incorpBase = state.quotationCopy.caServices.find(isCompanyIncorporation)?.price ?? 0;
+  const incorpAmount = incorpInput == null ? incorpBase : Math.max(0, Math.round(Number(incorpInput) || 0));
+  const pricedCa = useMemo(
+    () => priceCaServices(state.quotationCopy.caServices, listingCount, incorpAmount),
+    [state.quotationCopy.caServices, listingCount, incorpAmount],
+  );
   const offeredCa = includeCa
     ? caIds.length
-      ? state.quotationCopy.caServices.filter((service) => caIds.includes(service.id))
-      : state.quotationCopy.caServices
+      ? pricedCa.filter((service) => caIds.includes(service.id))
+      : pricedCa
     : [];
   const discounts = useMemo(() => {
     const amounts: Record<string, number> = {};
@@ -336,6 +345,7 @@ function Wizard() {
       discounts,
       showTotals,
       copy: state.quotationCopy,
+      caServices: pricedCa,
     });
     await navigator.clipboard.writeText(text);
     toast("Quotation copied — paste into email or WhatsApp");
@@ -576,22 +586,48 @@ function Wizard() {
               </span>
             </label>
             {includeCa ? (
-              <div className="mt-2 ml-6 space-y-1">
-                {state.quotationCopy.caServices.map((s) => (
-                  <label key={s.id} className="flex cursor-pointer items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      className="mt-1"
-                      checked={caIds.includes(s.id)}
-                      onChange={() => setCaIds((ids) => ids.includes(s.id) ? ids.filter((x) => x !== s.id) : [...ids, s.id])}
-                    />
-                    <span>
-                      {s.name}
-                      <span className="block text-xs text-[var(--muted)]">{formatInr(s.price)} · {formatInr(withGst(s.price))} incl. GST</span>
-                    </span>
-                  </label>
-                ))}
-                <p className="pt-1 text-xs text-[var(--muted)]">Leave them unticked to show every CA option, or tick only the ones this quote should offer.</p>
+              <div className="mt-2 ml-6 space-y-3">
+                {state.quotationCopy.caServices.map((s) => {
+                  const priced = pricedCa.find((row) => row.id === s.id) ?? s;
+                  const gst = isGstRegistration(s);
+                  const incorp = isCompanyIncorporation(s);
+                  const meta = gst && listingCount > 1
+                    ? `${formatInr(s.price)} × ${listingCount} listings · ${formatInr(priced.price)} · ${formatInr(withGst(priced.price))} incl. GST`
+                    : incorp
+                      ? `${formatInr(withGst(priced.price))} incl. GST`
+                      : `${formatInr(priced.price)} · ${formatInr(withGst(priced.price))} incl. GST`;
+                  return (
+                    <div key={s.id}>
+                      <label className="flex cursor-pointer items-start gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="mt-1"
+                          checked={caIds.includes(s.id)}
+                          onChange={() => setCaIds((ids) => ids.includes(s.id) ? ids.filter((x) => x !== s.id) : [...ids, s.id])}
+                        />
+                        <span className="min-w-0">
+                          <span className="block">{s.name}</span>
+                          <span className="block text-xs text-[var(--muted)]">{meta}</span>
+                        </span>
+                      </label>
+                      {incorp ? (
+                        <div className="mt-2 grid grid-cols-[minmax(0,1fr)_8.5rem] items-center gap-3 pl-6">
+                          <span className="text-xs text-[var(--muted)]">Amount for this quote</span>
+                          <Input
+                            inputMode="numeric"
+                            aria-label="Company incorporation amount"
+                            className="h-8 text-right"
+                            value={incorpInput ?? String(incorpBase)}
+                            onChange={(event) => setIncorpInput(event.target.value.replace(/[^\d]/g, ""))}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+                <p className="pt-1 text-xs text-[var(--muted)]">
+                  GST registration is multiplied by the number of listings when the quote has more than one. Company incorporation can be edited for this quote. Leave them unticked to show every CA option, or tick only the ones this quote should offer.
+                </p>
               </div>
             ) : null}
 
@@ -661,6 +697,7 @@ function Wizard() {
               includeCa={includeCa}
               discounts={discounts}
               showTotals={showTotals}
+              caServices={pricedCa}
             />
           </Card>
         </div>
