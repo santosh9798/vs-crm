@@ -59,11 +59,13 @@ export function quotationPlainText({
   );
   const caSubtotal = caSource.reduce((sum, service) => sum + linePayable(service.price, discounts?.[service.id]), 0);
   const totals = showTotals
-    ? [
-        `Subtotal listings\t${formatInrNumber(listingSubtotal)}`,
-        ...(caSource.length ? [`Subtotal CA services\t${formatInrNumber(caSubtotal)}`] : []),
-        `Total payable\t${formatInrNumber(listingSubtotal + caSubtotal)}`,
-      ]
+    ? caSource.length
+      ? [
+          `Listing(A)\t${formatInrNumber(listingSubtotal)}`,
+          `Ca services (B)\t${formatInrNumber(caSubtotal)}`,
+          `Total payable (A+B)\t${formatInrNumber(listingSubtotal + caSubtotal)}`,
+        ]
+      : [`Total payable\t${formatInrNumber(listingSubtotal)}`]
     : [];
 
   if (copy.letterHtml) {

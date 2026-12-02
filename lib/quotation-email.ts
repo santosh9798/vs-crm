@@ -72,7 +72,7 @@ function headCell(label: string, align: "left" | "right" = "left", width?: strin
   return `<td bgcolor="${NAVY}" align="${align}"${width ? ` width="${width}"` : ""} style="padding:9px 10px;font-family:${FONT};font-size:11px;font-weight:700;letter-spacing:0.4px;text-transform:uppercase;color:#d7e3df;background:${NAVY}">${label}</td>`;
 }
 
-function pricingTable(spaces: QuoteSpace[], paymentLink: string, discounts?: Record<string, number>, showTotals = true) {
+function pricingTable(spaces: QuoteSpace[], paymentLink: string, discounts?: Record<string, number>, showTotals = true, subtotalLabel = "Subtotal") {
   const rows = spaces.map((space, index) => {
     const price = space.plans[0]?.price ?? 0;
     const discount = appliedDiscount(price, space.id ? discounts?.[space.id] : 0);
@@ -112,7 +112,7 @@ function pricingTable(spaces: QuoteSpace[], paymentLink: string, discounts?: Rec
     </tr>
     ${body}
     ${showTotals ? `<tr>
-      <td colspan="3" bgcolor="${SOFT}" align="right" style="padding:10px;border-top:1px solid ${LINE};font-family:${FONT};font-size:12px;font-weight:700;color:${NAVY}">Subtotal</td>
+      <td colspan="3" bgcolor="${SOFT}" align="right" style="padding:10px;border-top:1px solid ${LINE};font-family:${FONT};font-size:12px;font-weight:700;color:${NAVY}">${esc(subtotalLabel)}</td>
       <td bgcolor="${SOFT}" align="right" style="padding:10px;border-top:1px solid ${LINE};font-family:${FONT};font-size:13px;font-weight:700;color:${NAVY};white-space:nowrap">₹${formatInrNumber(gstTotal)}</td>
       <td bgcolor="${SOFT}" align="right" style="padding:10px;border-top:1px solid ${LINE};font-family:${FONT};font-size:13px;font-weight:700;color:${NAVY};white-space:nowrap">₹${formatInrNumber(subtotal)}</td>
       <td bgcolor="${SOFT}" style="border-top:1px solid ${LINE}"></td>
@@ -151,7 +151,7 @@ function caTable(rows: { id: string; name: string; description: string; price: n
     </tr>
     ${body}
     ${showTotals ? `<tr>
-      <td colspan="2" bgcolor="${SOFT}" align="right" style="padding:10px;border-top:1px solid ${LINE};font-family:${FONT};font-size:12px;font-weight:700;color:${NAVY}">Subtotal</td>
+      <td colspan="2" bgcolor="${SOFT}" align="right" style="padding:10px;border-top:1px solid ${LINE};font-family:${FONT};font-size:12px;font-weight:700;color:${NAVY}">Subtotal (B)</td>
       <td bgcolor="${SOFT}" align="right" style="padding:10px;border-top:1px solid ${LINE};font-family:${FONT};font-size:13px;font-weight:700;color:${NAVY};white-space:nowrap">₹${formatInrNumber(gstTotal)}</td>
       <td bgcolor="${SOFT}" align="right" style="padding:10px;border-top:1px solid ${LINE};font-family:${FONT};font-size:13px;font-weight:700;color:${NAVY};white-space:nowrap">₹${formatInrNumber(subtotal)}</td>
     </tr>` : ""}
@@ -160,24 +160,25 @@ function caTable(rows: { id: string; name: string; description: string; price: n
   };
 }
 
-function billSummary(listingSubtotal: number, caSubtotal: number) {
-  const caRow = caSubtotal
+function billSummary(listingSubtotal: number, caSubtotal: number, split: boolean) {
+  const rows = split
     ? `<tr>
-        <td style="padding:4px 12px 4px 0;font-family:${FONT};font-size:13px;color:${MUTED}">CA services</td>
-        <td align="right" style="padding:4px 0;font-family:${FONT};font-size:13px;color:${INK}">₹${formatInrNumber(caSubtotal)}</td>
-      </tr>`
-    : "";
-  return `<table role="presentation" align="right" cellpadding="0" cellspacing="0" style="margin-top:14px">
-    <tr>
-      <td style="padding:4px 12px 4px 0;font-family:${FONT};font-size:13px;color:${MUTED}">Listings</td>
+      <td style="padding:4px 12px 4px 0;font-family:${FONT};font-size:13px;color:${MUTED}">Listing(A)</td>
       <td align="right" style="padding:4px 0;font-family:${FONT};font-size:13px;color:${INK}">₹${formatInrNumber(listingSubtotal)}</td>
     </tr>
-    ${caRow}
     <tr>
-      <td style="padding:8px 12px 0 0;border-top:2px solid ${NAVY};font-family:${FONT};font-size:14px;font-weight:700;color:${NAVY}">Total payable</td>
-      <td align="right" style="padding:8px 0 0;border-top:2px solid ${NAVY};font-family:${FONT};font-size:16px;font-weight:700;color:${NAVY}">₹${formatInrNumber(listingSubtotal + caSubtotal)}</td>
+      <td style="padding:4px 12px 4px 0;font-family:${FONT};font-size:13px;color:${MUTED}">Ca services (B)</td>
+      <td align="right" style="padding:4px 0;font-family:${FONT};font-size:13px;color:${INK}">₹${formatInrNumber(caSubtotal)}</td>
     </tr>
-  </table>`;
+    <tr>
+      <td style="padding:8px 12px 0 0;border-top:2px solid ${NAVY};font-family:${FONT};font-size:14px;font-weight:700;color:${NAVY}">Total payable (A+B)</td>
+      <td align="right" style="padding:8px 0 0;border-top:2px solid ${NAVY};font-family:${FONT};font-size:16px;font-weight:700;color:${NAVY}">₹${formatInrNumber(listingSubtotal + caSubtotal)}</td>
+    </tr>`
+    : `<tr>
+      <td style="padding:8px 12px 0 0;font-family:${FONT};font-size:14px;font-weight:700;color:${NAVY}">Total payable</td>
+      <td align="right" style="padding:8px 0 0;font-family:${FONT};font-size:16px;font-weight:700;color:${NAVY}">₹${formatInrNumber(listingSubtotal)}</td>
+    </tr>`;
+  return `<table role="presentation" align="right" cellpadding="0" cellspacing="0" style="margin-top:14px">${rows}</table>`;
 }
 
 export function quotationEmailCardHtml({
@@ -220,7 +221,7 @@ export function quotationEmailCardHtml({
   const useLetter = forceLetter || Boolean(copy.letterHtml);
   const letter = useLetter ? splitLetter(copy.letterHtml || "") : null;
   const payLink = letter ? paymentLinkFromLetter(copy.letterHtml ?? "", copy.bank.paymentLink) : copy.bank.paymentLink;
-  const listingTable = spaces.length ? pricingTable(spaces, payLink, discounts, showTotals) : null;
+  const listingTable = spaces.length ? pricingTable(spaces, payLink, discounts, showTotals, caRows.length ? "Subtotal (A)" : "Subtotal") : null;
   const listings = listingTable?.html ?? para("Location options will appear here once they are added to this quotation.");
   const caBuilt = caRows.length
     ? caTable(caRows.map((service) => ({
@@ -237,7 +238,7 @@ export function quotationEmailCardHtml({
       ${caBuilt.html}`
     : "";
   const bill = showTotals
-    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="right">${billSummary(listingTable?.subtotal ?? 0, caBuilt?.subtotal ?? 0)}</td></tr></table>`
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="right">${billSummary(listingTable?.subtotal ?? 0, caBuilt?.subtotal ?? 0, Boolean(caBuilt))}</td></tr></table>`
     : "";
   const coverage = stateName ? esc(stateName) : "India";
   const plan = esc(voPlanLabel(planKind));
